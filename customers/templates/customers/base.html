@@ -1,0 +1,24 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% block head %}{% endblock %}
+  <title>{% block title %}Sika Wallet{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'customers/sika.css' %}">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="{% url 'customers:home' %}">Sika<span>Wallet</span></a>
+    {% if user.is_authenticated and user.customer %}
+      <form method="post" action="{% url 'customers:sign_out' %}">{% csrf_token %}
+        <button class="link" type="submit">Sign out</button>
+      </form>
+    {% endif %}
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <footer>A learning project. No real money moves; all providers are simulated.</footer>
+</body>
+</html>

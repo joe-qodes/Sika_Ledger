@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** complete (Bit 14 of 14). Learning and portfolio project; all providers are simulated, and it imitates no real company.
+> **Status:** Bit 15 (customer web app); the original 14 bits are complete. Learning and portfolio project; all providers are simulated, and it imitates no real company.
 
 **Start here:** [the case study](docs/case-study.md) (the story and the evidence, 5 minutes) · [architecture](docs/architecture.md) · [requirements, each marked met or not](docs/requirements.md)
 
@@ -32,6 +32,18 @@ docker compose up -d --wait          # start PostgreSQL and Redpanda
 .venv\Scripts\python manage.py seed_demo   # demo accounts and transfers
 .venv\Scripts\python manage.py runserver   # then open http://127.0.0.1:8000/health/
 ```
+
+## The customer web app
+
+Sika Wallet is a simple web app for customers: sign in with a phone number and password, see your balance and activity, send money to another wallet (with a confirmation that shows the recipient's name), cash out to another provider, and follow a transfer until it finishes.
+
+```powershell
+.venv\Scripts\python manage.py register_customer 0241234567 "Ama Mensah"   # asks for a password
+.venv\Scripts\python manage.py cash_in 0241234567 200                     # an agent deposits GHS 200
+.venv\Scripts\python manage.py runserver                                  # open http://127.0.0.1:8000/
+```
+
+Customers can only ever move money out of their own wallet. See [ADR-0018](docs/adr/0018-customer-web-app.md) for how sign-in, double clicks and edited forms are handled. Staff use `/admin/`.
 
 ## Using the API
 
@@ -172,6 +184,7 @@ The project was built in small **bits**. Each bit introduced one concept, with c
 | 12 | Security hardening | Encryption at rest, rate limits, audit log, threat model |
 | 13 | Deploy, observe, load | Containers, metrics, logs, request IDs; a hot-row bottleneck found and fixed |
 | 14 | Final review | Requirements audit, velocity rules, property and chaos tests, write-up |
+| 15 | Customer web app | Wallet ownership, sessions, CSRF, sign-in throttling, form-token idempotency |
 
 **Planned but not built:** an OpenAPI (Swagger) description of the API. The endpoints are documented in this README instead.
 

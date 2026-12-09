@@ -1,0 +1,18 @@
+{% extends "customers/base.html" %}
+{% block title %}Sign in · Sika Wallet{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Sign in</h1>
+  <form method="post" novalidate>{% csrf_token %}
+    {% include "customers/_errors.html" %}
+    <label for="id_username">Phone number</label>
+    <input id="id_username" name="username" inputmode="tel" autocomplete="username" required
+           placeholder="0241234567" value="{{ form.username.value|default:'' }}">
+    <label for="id_password">Password</label>
+    <input id="id_password" name="password" type="password" autocomplete="current-password" required>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit">Sign in</button>
+  </form>
+  <p class="hint">New to Sika Wallet? Visit an agent to open a wallet.</p>
+</section>
+{% endblock %}

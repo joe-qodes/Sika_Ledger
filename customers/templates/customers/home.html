@@ -1,0 +1,37 @@
+{% extends "customers/base.html" %}{% load sika %}
+{% block content %}
+<section class="card balance">
+  <p class="muted">Hello, {{ customer.user.first_name }}</p>
+  <p class="label">Available balance</p>
+  <p class="amount">{{ customer.wallet.balance|ghs }}</p>
+  <p class="muted small">Wallet {{ customer.phone }}</p>
+  <div class="actions">
+    <a class="button" href="{% url 'customers:send' %}">Send money</a>
+    <a class="button secondary" href="{% url 'customers:cash_out' %}">Cash out</a>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Recent activity</h2>
+  {% for t in transfers %}
+    <a class="row" href="{% url 'customers:transfer' t.id %}">
+      <span>
+        {{ t|counterparty:customer.wallet }}
+        <small class="muted">{{ t.created_at|date:"j M, H:i" }} · {{ t|status_label }}</small>
+      </span>
+      <span class="{% if t.source_id == customer.wallet.pk %}out{% else %}in{% endif %}">
+        {% if t.source_id == customer.wallet.pk %}−{% else %}+{% endif %}{{ t.amount|ghs }}
+      </span>
+    </a>
+  {% empty %}
+    <p class="muted">No transfers yet.</p>
+  {% endfor %}
+</section>
+
+{% if messages_for_me %}
+<section class="card">
+  <h2>Messages</h2>
+  {% for n in messages_for_me %}<p class="message">{{ n.text }}</p>{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

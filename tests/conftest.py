@@ -95,3 +95,10 @@ def merchant(receiver, ama_has_100):
     assert response.status_code == 201
     configure(receiver, secret=response.json()["secret"])
     return http
+
+
+@pytest.fixture(autouse=True)
+def _fast_password_hashing(settings):
+    """Password hashing is slow ON PURPOSE (it makes stolen hashes costly to crack).
+    Tests don't need that protection, so they use a fast hasher; production doesn't."""
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

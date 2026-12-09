@@ -1,6 +1,6 @@
 # Sika Ledger threat model
 
-- **Last reviewed:** 2026-12-09 (Bit 14: velocity rules added; final review)
+- **Last reviewed:** 2026-12-09 (Bit 15: customer web app added)
 - **Method:** STRIDE per component, then a ranked list of residual risks.
 
 A threat model answers four questions:
@@ -54,7 +54,7 @@ STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**
 | **I**nfo disclosure | Reading other clients' transfers | Lookups scoped to `created_by`; 404, not 403 | `test_client_cannot_see_another_clients_transfer` |
 | **D**oS | A client in a retry loop, or a stolen key draining a wallet | Per-client rate limits (60 transfers/min, 600 requests/min), 429 with `Retry-After` | `test_too_many_transfers_get_429_with_retry_after` |
 | **T**ampering / fraud | A stolen phone, PIN or client key used to empty a wallet quickly | **Velocity rules** per wallet (GHS 20,000 per 24 h, 30 transfers per hour), checked under the wallet's row lock; blocks are audited | `test_velocity.py` (Bit 14) |
-| **E**levation | Moving money from someone else's wallet | ⚠ **Not mitigated:** any client may name any source account. See R1 | — |
+| **E**levation | Moving money from someone else's wallet | **Web app:** the source is always the signed-in customer's own wallet (Bit 15). **API:** ⚠ any client may name any source account. See R1 | `test_nobody_else_can_see_a_transfer`; R1 |
 
 ### Ledger and database
 
@@ -74,6 +74,19 @@ STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**
 | Refunding a payment that was made | UNKNOWN never reversed; needs_review after 24 h | Bit 9 experiment (20% loss without it) |
 | A provider's mistakes, fees or fraud | Daily reconciliation, line by line | Bit 10 tests |
 | A forged or corrupted settlement report | Strict parser; whole-file rejection; SHA-256 stored | Bit 10 tests. ⚠ Report authenticity: see R4 |
+
+### Customer web app (Bit 15)
+
+| Threat | Mitigation | Evidence |
+|---|---|---|
+| **S**poofing: password guessing | Limits per phone (5) and per IP (20) in 15 min; password validators (≥ 10 characters, not common, not all digits); slow password hashing | `test_repeated_failures_lock_the_phone_even_with_the_right_password`, `test_one_address_trying_many_phones_is_stopped`, `test_weak_passwords_are_refused` |
+| **I**nfo disclosure: "does this number have a wallet?" from the sign-in form | The same message for unknown phones and wrong passwords | `test_the_form_does_not_reveal_who_has_a_wallet` |
+| **I**nfo disclosure: reading other people's transfers by ID (IDOR) | Lookups filtered by the customer's wallet; `404`, not `403` | `test_nobody_else_can_see_a_transfer` (fails if the filter is removed) |
+| **T**ampering: cross-site request forgery | CSRF token on every form; sign-out is POST only | `test_forms_need_the_csrf_token`, `test_sign_out_needs_a_post` |
+| **T**ampering: editing the confirm page's hidden fields | The confirm step re-validates everything; the source wallet never comes from the form | `test_the_confirm_step_checks_everything_again` |
+| Double payment from a double click or refresh | Form token, unique per customer, committed with the transfer | `test_a_double_submitted_form_sends_once` (fails without it) |
+| Session theft / a shared phone left signed in | 15-minute idle timeout; secure, HTTP-only cookies in production; clickjacking blocked (`X-Frame-Options: DENY`) | `test_sessions_expire_after_15_idle_minutes` |
+| **D**oS: locking a victim out by failing their sign-ins | ⚠ Accepted: 15-minute lockout. See R10 | — |
 
 ### Webhooks (us → client URLs)
 
@@ -102,7 +115,7 @@ STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**
 
 | # | Risk | Why it matters | Plan |
 |---|---|---|---|
-| **R1** | **No account ownership check.** Any API client can debit any wallet it names. | Today the API is effectively *server-to-server for one trusted operator*. Opening it to third parties would let one client move another's customers' money. | Before any multi-tenant use: bind wallets to clients, plus customer authorisation (PIN/OTP) for debits. |
+| **R1** | **No account ownership check in the API.** Any API client can debit any wallet it names. *(Closed for the web app in Bit 15: customers can only debit their own wallet.)* | The API is *server-to-server for one trusted operator*. Opening it to third parties would let one client move another's customers' money. | Before any multi-tenant API use: bind wallets to clients, plus customer authorisation (PIN/OTP) for debits. |
 | R2 | Keys come from environment variables. | Visible to anyone with shell access on the server; easy to leak in logs or crash dumps. | A secrets manager or KMS at real deployment. *(Bit 13 deployed only locally: still open.)* |
 | R3 | No limit on failed logins per IP. | Not a guessing risk (256-bit keys), but noisy traffic costs resources. | Rate limit by IP at the API gateway or proxy. *(Still open: needs a real gateway.)* |
 | R4 | Settlement reports aren't authenticated. | A forged report could hide breaks. | Fetch over mutual TLS / SFTP with pinned host keys, or require signed reports. |
@@ -110,6 +123,7 @@ STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**
 | R6 | DNS check/use gap in webhook delivery. | A fast-rebinding DNS name could slip through. | Send webhooks through an egress proxy that enforces the address rules. |
 | R7 | Admin site protected only by Django passwords. | An admin can see personal data. | 2FA, IP allow-list, or SSO for `/admin` in deployment. |
 | R9 | `/health/` and `/metrics` accept plain HTTP (Bit 13), and the metrics token travels unencrypted on the internal network. | Anyone who can listen on that network can read the token, then volumes and error rates. | Keep these ports off the internet (only the TLS proxy is public); use mTLS or a network policy between Prometheus and the API. |
+| R10 | Anyone can lock a customer out for 15 minutes by failing sign-ins on their phone number (Bit 15). | A nuisance, not theft, but it denies access to money. | Device recognition or a one-time code to unlock, instead of a plain lockout. |
 | R8 | No encryption of personal data columns (names, phone numbers). | A backup leak exposes customers. | Encrypt or tokenise personal-data columns where queries allow. |
 
 ## 4. Did we do a good job?

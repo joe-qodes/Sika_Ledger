@@ -32,6 +32,7 @@ Sika Ledger is a small, well-tested version of such a system. It is a learning a
 | FR-10 | Reconcile the ledger against provider statements and report mismatches | 10 | ✅ Met | `test_reconciliation.py`; chaos run |
 | FR-11 | Apply velocity (fraud) rules and per-client rate limits | 12, 14 | ✅ Met. Rate limits in Bit 12; velocity rules were **missed until the Bit 14 review** | `test_security.py`, `test_velocity.py` |
 | FR-12 | Send signed (HMAC) webhooks when a transfer completes | 11 | ✅ Met | `test_webhooks.py` |
+| FR-13 | Customers sign in to a web app to see their wallet, send money and cash out, and can only ever act on their own wallet *(added in Bit 15)* | 15 | ✅ Met | `test_customers.py`; ADR-0018 |
 
 ## Non-functional requirements
 
@@ -54,5 +55,5 @@ These targets were **hypotheses** set in Bit 0, before anything was measured. Th
 
 - Real money, real provider integrations, or real customer data.
 - Currencies other than GHS (the design should not prevent adding them later).
-- A customer-facing frontend. An API plus documentation is the product.
+- ~~A customer-facing frontend.~~ *Moved into scope in Bit 15 (FR-13): a simple server-rendered web app. Self-service sign-up and password reset remain out of scope; an agent registers customers.*
 - KYC/AML compliance processes beyond the simple velocity rules in FR-11.

@@ -679,3 +679,47 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Looking back on the whole project:**
 -
+
+---
+
+## Bit 15: A customer web app (2026-12-09)
+
+**Built:**
+- **The `customers` app**, with server-rendered pages at `/app/`: sign in, wallet home, send money (form → confirm), cash out, transfer status.
+- **Models:** `Customer` (user ↔ one wallet) and `CustomerRequest` (form token → transfer, unique per customer).
+- **Sign-in:** phone + password, limits per phone and per IP (with a new `peek` in the rate limiter), password validators, a 15-minute idle timeout, POST-only sign-out, audit events.
+- **Commands:** `register_customer` (interactive password) and `cash_in` (an agent deposit).
+- **Tests:** 38 in `test_customers.py` (318 in total). Coverage 92.4%.
+- **Decision:** ADR-0018. The threat model, requirements (FR-13; the frontend moved into scope), README and architecture are updated.
+
+**Why:** customers needed a way to use their wallets, and a customer app requires the wallet ownership the API never had (threat model R1).
+
+**Evidence:**
+- **The money path:** a send completes; a double submit sends once; six kinds of edited confirm data move nothing; insufficient funds is explained; a cash-out becomes a reserved payout, and its page keeps refreshing.
+- **Access:** a recipient sees an incoming transfer; anyone else gets `404`; staff can't use the app; forms without CSRF tokens get `403`.
+- **Sign-in:** 3 failures lock a phone even against the right password; one IP trying many phones is stopped; the error message is identical for known and unknown phones.
+- **Experiment 1:** without the ownership filter, another customer saw the transfer (`200` instead of `404`).
+- **Experiment 2:** without the form token, a double submit sent the money twice. Code restored after both.
+- **The live stack:** signed in as a demo customer, and saw the name and balance; the CSS was served in production mode.
+
+**Problems hit:**
+- **Django accepted "1234" as a password:** `AUTH_PASSWORD_VALIDATORS` had never been configured. Caught by a test.
+- **Customer tests took 50 s** because of deliberately slow password hashing. Tests now use a fast hasher (10 s); production is unchanged.
+- **Catching every `IntegrityError`** as "already submitted" would have hidden other errors. It's narrowed to a duplicate token.
+- **`Decimal("1e40").quantize()`** raises its own error. Caught and shown as a friendly message.
+- **A script edit mangled a `\n`** in the Mermaid diagram (again). Used the editor.
+- **The full suite went from ~93 s to ~160 s.** It wasn't the code: an unchanged file slowed 3×, and the database disk measured about 7 ms per synced write.
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-15-customer-web-app.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-

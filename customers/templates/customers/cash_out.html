@@ -1,0 +1,20 @@
+{% extends "customers/base.html" %}
+{% block title %}Cash out · Sika Wallet{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Cash out</h1>
+  <p class="hint">Send money from your wallet to an account at another provider.</p>
+  <form method="post" action="{% url 'customers:cash_out' %}" novalidate>{% csrf_token %}
+    {% include "customers/_errors.html" %}
+    {{ form.token }}
+    <label for="id_provider">{{ form.provider.label }}</label>
+    {{ form.provider }}
+    <label for="id_account_number">{{ form.account_number.label }}</label>
+    <input id="id_account_number" name="account_number" inputmode="numeric" required value="{{ form.account_number.value|default:'' }}">
+    <label for="id_amount">{{ form.amount.label }}</label>
+    <input id="id_amount" name="amount" inputmode="decimal" required placeholder="0.00" value="{{ form.amount.value|default:'' }}">
+    <button type="submit">Continue</button>
+  </form>
+  <p><a href="{% url 'customers:home' %}">Cancel</a></p>
+</section>
+{% endblock %}

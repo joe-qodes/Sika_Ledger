@@ -29,8 +29,7 @@ from rest_framework.throttling import BaseThrottle
 def hit(key: str, window_seconds: int, now=None) -> tuple[int, int]:
     """Count one request. Returns (requests so far in this window, seconds until it resets)."""
     now = now or timezone.now()
-    epoch = int(now.timestamp())
-    window_start = now - timedelta(seconds=epoch % window_seconds, microseconds=now.microsecond)
+    window_start, epoch = _window(now, window_seconds)
     with connection.cursor() as cursor:
         cursor.execute(
             """
@@ -44,6 +43,23 @@ def hit(key: str, window_seconds: int, now=None) -> tuple[int, int]:
         )
         count = cursor.fetchone()[0]
     return count, window_seconds - (epoch % window_seconds)
+
+
+def peek(key: str, window_seconds: int, now=None) -> int:
+    """How many hits this window has so far, WITHOUT counting one (Bit 15: sign-in lockout)."""
+    window_start, _ = _window(now or timezone.now(), window_seconds)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT count FROM security_ratelimitcounter WHERE key = %s AND window_start = %s",
+            [key, window_start],
+        )
+        row = cursor.fetchone()
+    return row[0] if row else 0
+
+
+def _window(now, window_seconds):
+    epoch = int(now.timestamp())
+    return now - timedelta(seconds=epoch % window_seconds, microseconds=now.microsecond), epoch
 
 
 def prune(older_than=timedelta(hours=1)) -> int:

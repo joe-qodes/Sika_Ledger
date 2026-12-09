@@ -102,6 +102,7 @@ INSTALLED_APPS = [
     "webhooks",
     "security",
     "observability",
+    "customers",
     "api",
 ]
 
@@ -224,6 +225,27 @@ VELOCITY_LIMITS = {
     "daily_amount": int(env("VELOCITY_DAILY_PESEWAS", "2000000")),  # GHS 20,000 per 24 hours
     "hourly_count": int(env("VELOCITY_HOURLY_TRANSFERS", "30")),  # transfers per hour
 }
+
+# --- Customer web app (Bit 15) ----------------------------------------------------
+LOGIN_URL = "customers:sign_in"
+LOGIN_REDIRECT_URL = "customers:home"
+# Signed out after 15 minutes without activity: a lost or shared phone shouldn't stay
+# signed in to a wallet. Every request resets the clock.
+SESSION_COOKIE_AGE = 15 * 60
+SESSION_SAVE_EVERY_REQUEST = True
+# Failed sign-ins allowed per phone, per IP address, within a window of seconds.
+SIGN_IN_FAILURE_LIMITS = (5, 20, 15 * 60)
+# Customers have passwords now, so they must be decent ones. (Missing until Bit 15:
+# nothing used passwords before, and a test caught "1234" being accepted.)
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 10},
+    },
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
 
 # --- Observability (Bit 13) ---------------------------------------------------------
 # LOG_FORMAT=json in containers (one JSON object per line); readable text in development.

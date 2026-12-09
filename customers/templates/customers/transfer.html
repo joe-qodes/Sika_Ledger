@@ -1,0 +1,22 @@
+{% extends "customers/base.html" %}{% load sika %}
+{% block head %}{% if not finished %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block title %}Transfer · Sika Wallet{% endblock %}
+{% block content %}
+<section class="card">
+  <p class="label">{% if outgoing %}You sent{% else %}You received{% endif %}</p>
+  <p class="amount">{{ transfer.amount|ghs }}</p>
+  <p class="status status-{{ transfer.state }}">{{ transfer|status_label }}</p>
+  {% if transfer.state == "failed" or transfer.state == "reversed" %}
+    <p class="hint">{{ transfer|reason_label }}</p>
+  {% elif not finished %}
+    <p class="hint">This page updates by itself. You can also leave it: we'll finish the transfer either way.</p>
+  {% endif %}
+  <dl>
+    <dt>{% if outgoing %}To{% else %}From{% endif %}</dt>
+    <dd>{% if outgoing %}{{ transfer|counterparty:user.customer.wallet|cut:"To " }}{% else %}{{ transfer.source.name }}{% endif %}</dd>
+    <dt>Date</dt><dd>{{ transfer.created_at|date:"j M Y, H:i" }}</dd>
+    <dt>Reference</dt><dd class="mono">{{ transfer.id }}</dd>
+  </dl>
+  <p><a href="{% url 'customers:home' %}">Back to wallet</a></p>
+</section>
+{% endblock %}

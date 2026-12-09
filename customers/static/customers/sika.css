@@ -1,0 +1,46 @@
+/* Sika Wallet: small, readable, mobile first. "Sika" means money (and gold) in Twi. */
+:root {
+  --ink: #1d232b; --muted: #5f6b78; --line: #e3e6ea; --bg: #f6f7f9; --card: #fff;
+  --gold: #b7791f; --gold-dark: #8a5a12; --in: #1b7f4b; --out: #1d232b; --bad: #b42318;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45; }
+main { max-width: 30rem; margin: 0 auto; padding: 1rem; }
+.bar { display: flex; justify-content: space-between; align-items: center;
+       padding: .75rem 1rem; background: var(--card); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; font-size: 1.2rem; color: var(--ink); text-decoration: none; }
+.brand span { color: var(--gold); margin-left: .15rem; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: .75rem;
+        padding: 1.25rem; margin-bottom: 1rem; }
+h1 { font-size: 1.35rem; margin: 0 0 1rem; } h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
+label { display: block; font-weight: 600; margin: .9rem 0 .3rem; font-size: .95rem; }
+input, select { width: 100%; padding: .7rem .8rem; font-size: 1rem; border: 1px solid #c9ced5;
+                border-radius: .5rem; background: #fff; }
+input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px solid #f2c46d; outline-offset: 1px; }
+button, .button { display: inline-block; width: 100%; margin-top: 1.25rem; padding: .8rem 1rem;
+  font-size: 1rem; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer;
+  color: #fff; background: var(--gold-dark); border: 0; border-radius: .5rem; }
+.button.secondary { background: #fff; color: var(--gold-dark); border: 1px solid var(--gold-dark); }
+button.link { width: auto; margin: 0; padding: 0; background: none; color: var(--muted); font-weight: 500; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.actions .button { margin-top: 1rem; }
+.label { margin: 0; color: var(--muted); font-size: .9rem; }
+.amount { margin: .1rem 0 .3rem; font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); } .small { font-size: .85rem; margin: 0; }
+.hint { color: var(--muted); font-size: .9rem; }
+.row { display: flex; justify-content: space-between; gap: 1rem; padding: .7rem 0;
+       border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.row small { display: block; } .row:first-of-type { border-top: 0; }
+.in { color: var(--in); font-weight: 600; white-space: nowrap; }
+.out { color: var(--out); font-weight: 600; white-space: nowrap; }
+.errors { background: #fef3f2; border: 1px solid #fecdca; color: var(--bad);
+          border-radius: .5rem; padding: .5rem .8rem; }
+.errors p { margin: .3rem 0; }
+.confirm { font-size: 1.1rem; }
+.status { font-weight: 700; } .status-completed { color: var(--in); }
+.status-failed, .status-reversed { color: var(--bad); }
+.message { border-left: 3px solid var(--gold); padding-left: .6rem; font-size: .92rem; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem; }
+dt { color: var(--muted); } dd { margin: 0; } .mono { font-family: ui-monospace, monospace; font-size: .8rem; word-break: break-all; }
+footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 1rem; }
