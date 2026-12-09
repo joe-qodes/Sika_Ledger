@@ -8,8 +8,8 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 
 from ledger.models import JournalEntry
-from ledger.services import CurrencyMismatch, Line, UnknownAccount, get_balance, post_entry
-from tests.helpers import run_concurrently
+from ledger.services import CurrencyMismatch, UnknownAccount, get_balance
+from tests.helpers import new_transfer, run_concurrently
 from transfers import services
 from transfers.models import Transfer, TransferEvent, TransferState
 from transfers.services import (
@@ -17,26 +17,11 @@ from transfers.services import (
     InvalidTransition,
     complete,
     create_transfer,
-    ensure_suspense_account,
     find_suspense_mismatch,
     process_internal_transfer,
     reserve,
     reverse,
 )
-
-
-@pytest.fixture
-def ama_has_100(accounts):
-    post_entry("cash in", [Line("settlement:agent-network", -10_000), Line("wallet:ama", 10_000)])
-    accounts["suspense"] = ensure_suspense_account()
-    return accounts
-
-
-def new_transfer(amount=3_000, source="wallet:ama", destination="wallet:kofi"):
-    with transaction.atomic():
-        return create_transfer(
-            source=source, destination=destination, amount=amount, currency="GHS"
-        )
 
 
 def history(transfer):

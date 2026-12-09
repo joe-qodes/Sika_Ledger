@@ -3,6 +3,8 @@
 import pytest
 
 from ledger.models import Account, AccountKind
+from ledger.services import Line, post_entry
+from transfers.services import ensure_suspense_account
 
 
 @pytest.fixture
@@ -22,3 +24,11 @@ def accounts(db):
             code="fees:transfer", name="Transfer fees", kind=AccountKind.FEE_REVENUE
         ),
     }
+
+
+@pytest.fixture
+def ama_has_100(accounts):
+    """The accounts above, with GHS 100.00 cashed in to Ama, plus the suspense account."""
+    post_entry("cash in", [Line("settlement:agent-network", -10_000), Line("wallet:ama", 10_000)])
+    accounts["suspense"] = ensure_suspense_account()
+    return accounts

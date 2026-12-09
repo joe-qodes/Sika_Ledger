@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 testpaths = ["tests"]
+markers = ["kafka: needs a running Redpanda/Kafka broker (docker compose up -d)"]
 addopts = "-ra --strict-markers"
 
 [tool.ruff]

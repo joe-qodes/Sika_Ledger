@@ -12,6 +12,7 @@ Lock order, always: the transfer row first, then account rows (inside
 record_entry, in id order). The same order everywhere prevents deadlocks.
 """
 
+from django.conf import settings
 from django.db import transaction
 
 from ledger.models import Account, AccountKind
@@ -22,6 +23,7 @@ from ledger.services import (
     UnknownAccount,
     record_entry,
 )
+from messaging.outbox import publish_event
 
 from .models import Transfer, TransferEvent, TransferState
 
@@ -75,7 +77,7 @@ def create_transfer(
         currency=currency,
         description=description or f"Transfer {source} -> {destination}",
     )
-    TransferEvent.objects.create(transfer=transfer, from_state=None, to_state=transfer.state)
+    _record_history(transfer, from_state=None)
     return transfer
 
 
@@ -199,6 +201,30 @@ def _move(transfer: Transfer, new_state: str, reason: str = "") -> None:
     transfer.state = new_state
     transfer.failure_reason = reason if new_state == TransferState.FAILED else ""
     transfer.save()
+    _record_history(transfer, from_state=old_state, reason=reason)
+
+
+def _record_history(transfer: Transfer, from_state: str | None, reason: str = "") -> None:
+    """Record a state change twice, in the same transaction as the change itself:
+
+    - TransferEvent: our own permanent audit history;
+    - an outbox message: the announcement other services receive (Bit 8).
+    """
     TransferEvent.objects.create(
-        transfer=transfer, from_state=old_state, to_state=new_state, reason=reason
+        transfer=transfer, from_state=from_state, to_state=transfer.state, reason=reason
+    )
+    publish_event(
+        topic=settings.TRANSFER_EVENTS_TOPIC,
+        key=str(transfer.id),  # one transfer's events share a partition, so stay in order
+        event_type=f"transfer.{transfer.state}",
+        data={
+            "transfer_id": str(transfer.id),
+            "state": transfer.state,
+            "from_state": from_state,
+            "reason": reason,
+            "source": transfer.source.code,
+            "destination": transfer.destination.code,
+            "amount": transfer.amount,
+            "currency": transfer.currency,
+        },
     )

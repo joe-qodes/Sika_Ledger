@@ -309,3 +309,62 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 8: Transactional outbox and reliable events (2026-12-09)
+
+**Built:**
+- **Infrastructure:** Redpanda (Kafka-compatible) in `compose.yaml`, pinned to v26.3.1, port 19092; `confluent-kafka` client.
+- **`messaging` app:**
+  - `OutboxMessage`, with a partial index on unpublished rows;
+  - `InboxMessage`, unique per (consumer, event id);
+  - `publish_event()`, which must run inside a transaction;
+  - `relay_batch()` (`FOR UPDATE SKIP LOCKED`, send, wait for confirmation, then mark);
+  - `KafkaPublisher` (`acks=all`, idempotent producer);
+  - `handle_once()` (the inbox, via `ON CONFLICT DO NOTHING`);
+  - `consume()`, with manual offset commits after the database commit.
+- **Transfers:** every state change writes an outbox message in the same transaction (`_record_history`), keyed by transfer id.
+- **`notifications` app:** the first consumer. It turns completed, failed and reversed events into SMS texts.
+- **Commands:** `relay_outbox` and `consume_notifications`.
+- **Tests:**
+  - 16 without a broker (`test_outbox.py`, using a fake broker) and 2 against real Redpanda (`test_kafka.py`, marked `kafka`).
+  - Without a broker, the `kafka` tests skip locally and fail in CI.
+  - 152 in total, all passing.
+- **Decision:** ADR-0010.
+
+**Why:** notifications, provider calls (Bit 9) and reconciliation (Bit 10) must react to transfers without being called directly, and without lost or invented events (the dual-write problem).
+
+**Evidence:**
+- **Atomicity:** a rolled-back completion left no "completed" message.
+- **Broker down:** nothing lost; sent once the broker returned.
+- **Relay crash after confirmation:** each event sent twice. Real Redpanda: received 6, handled 3, skipped 3; 2 notifications, not 4.
+- **Experiment 1:** marking published *before* sending, with the broker down, **lost all 3 messages**.
+- **Experiment 2:** without row locks, two relays sent **36 messages for 18**. Code restored after both.
+- **Live demo:** a completed and a failed transfer produced 5 events. The relay sent 5, and the consumer created 3 SMS texts. A second consumer run received 0, because the offset was committed.
+
+**Problems hit:**
+- **A Kafka script wouldn't exit:** a `delete_topics` request was never waited on, and its background thread blocked the exit. Fix: always wait with `.result()`.
+- **"Handle destroyed" errors in test cleanup:** a temporary `AdminClient` was freed before its answer arrived. Fix: keep a reference while waiting.
+- **The pytest marker wasn't registered:** my script checked for the word "markers", which `--strict-markers` already contained. Added the line explicitly.
+- **Docker Desktop had stopped:** restarted it; PostgreSQL came back with its data.
+- **Git Bash rewrote `/usr/bin/rpk` into a Windows path:** fixed with `MSYS_NO_PATHCONV=1`.
+
+**Known gaps:**
+- published outbox rows are never cleaned up;
+- no event schema versioning;
+- single-node development broker.
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-08-outbox-and-events.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-

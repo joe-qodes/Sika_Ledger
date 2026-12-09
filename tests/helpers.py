@@ -2,7 +2,7 @@
 
 import threading
 
-from django.db import connection
+from django.db import connection, transaction
 
 
 def run_concurrently(jobs):
@@ -30,3 +30,13 @@ def run_concurrently(jobs):
     for thread in threads:
         thread.join()
     return results
+
+
+def new_transfer(amount=3_000, source="wallet:ama", destination="wallet:kofi"):
+    """Create an INITIATED transfer, committed in its own small transaction."""
+    from transfers.services import create_transfer
+
+    with transaction.atomic():
+        return create_transfer(
+            source=source, destination=destination, amount=amount, currency="GHS"
+        )

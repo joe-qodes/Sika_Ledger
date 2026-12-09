@@ -1,5 +1,5 @@
 # Continuous integration: every push and pull request is linted and tested
-# against a real PostgreSQL, exactly as on a developer's machine.
+# against a real PostgreSQL and Redpanda, exactly as on a developer's machine.
 name: CI
 
 on:
@@ -31,6 +31,8 @@ jobs:
       POSTGRES_PASSWORD: ci-password
       POSTGRES_HOST: localhost
       POSTGRES_PORT: "5433"
+      KAFKA_BOOTSTRAP_SERVERS: localhost:19092
+      KAFKA_REQUIRED: "1"  # the Redpanda tests must run, never silently skip
 
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +50,11 @@ jobs:
         run: |
           ruff check .
           ruff format --check .
+
+      # Redpanda needs start-up arguments, which a "services:" container can't take,
+      # so it is started from compose.yaml: the same definition used locally.
+      - name: Start Redpanda
+        run: docker compose up -d --wait redpanda
 
       - name: Check for missing migrations
         run: python manage.py makemigrations --check --dry-run

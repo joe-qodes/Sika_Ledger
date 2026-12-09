@@ -1,0 +1,109 @@
+"""End-to-end tests against a real Redpanda broker (Bit 8).
+
+transfer -> outbox -> relay -> Redpanda -> consumer -> inbox -> notifications
+
+These need `docker compose up -d`. Without a broker they are SKIPPED,
+unless KAFKA_REQUIRED=1 is set (as CI does), in which case they FAIL: a CI
+run must never pass just because the broker was missing.
+"""
+
+import os
+import uuid
+
+import pytest
+from django.conf import settings
+
+from messaging.inbox import consume
+from messaging.models import InboxMessage
+from messaging.outbox import KafkaPublisher, ensure_topic, relay_batch
+from notifications.handlers import handle_transfer_event
+from notifications.models import Notification
+from tests.helpers import new_transfer
+from transfers.services import process_internal_transfer
+
+pytestmark = pytest.mark.kafka
+
+
+@pytest.fixture(scope="module")
+def broker():
+    from confluent_kafka.admin import AdminClient
+
+    servers = settings.KAFKA_BOOTSTRAP_SERVERS
+    try:
+        AdminClient({"bootstrap.servers": servers}).list_topics(timeout=3)
+    except Exception as error:
+        if os.environ.get("KAFKA_REQUIRED") == "1":
+            pytest.fail(f"KAFKA_REQUIRED=1 but no broker at {servers}: {error}")
+        pytest.skip(f"no Kafka broker at {servers} (run: docker compose up -d)")
+    return servers
+
+
+@pytest.fixture
+def topic(broker, settings):
+    """A fresh topic per test, so tests never see each other's messages."""
+    name = f"test-transfer-events-{uuid.uuid4().hex[:8]}"
+    ensure_topic(broker, name)
+    settings.TRANSFER_EVENTS_TOPIC = name
+    yield name
+    from confluent_kafka.admin import AdminClient
+
+    admin = AdminClient({"bootstrap.servers": broker})  # keep a reference until the answer arrives
+    admin.delete_topics([name])[name].result(timeout=10)  # always wait: see the Bit 8 notes
+
+
+class CrashAfterPublish:
+    """Real publishing, then a 'crash' before the relay can mark the batch."""
+
+    def __init__(self, publisher):
+        self.publisher = publisher
+
+    def publish(self, messages):
+        self.publisher.publish(messages)
+        raise RuntimeError("relay crashed after the broker confirmed")
+
+
+def consume_all(broker, topic, expected):
+    return consume(
+        consumer_name=f"test-{uuid.uuid4().hex[:8]}",  # new group: reads the topic from the start
+        topics=[topic],
+        handle=handle_transfer_event,
+        bootstrap_servers=broker,
+        max_messages=expected,
+        idle_timeout=15,
+    )
+
+
+@pytest.mark.django_db
+def test_transfer_events_travel_through_redpanda_to_notifications(broker, topic, ama_has_100):
+    process_internal_transfer(new_transfer().id)  # 3 events
+    process_internal_transfer(new_transfer(amount=50_000).id)  # 2 events (failed)
+    publisher = KafkaPublisher(broker)
+    try:
+        assert relay_batch(publisher) == 5
+    finally:
+        publisher.close()
+
+    stats = consume_all(broker, topic, expected=5)
+
+    assert stats == {"received": 5, "handled": 5, "duplicates": 0}
+    texts = sorted(Notification.objects.values_list("account_code", "text"))
+    assert [code for code, _ in texts] == ["wallet:ama", "wallet:ama", "wallet:kofi"]
+    assert any("failed: insufficient funds" in text for _, text in texts)
+
+
+@pytest.mark.django_db
+def test_duplicates_from_a_relay_crash_are_absorbed_by_the_inbox(broker, topic, ama_has_100):
+    process_internal_transfer(new_transfer().id)  # 3 events
+    publisher = KafkaPublisher(broker)
+    try:
+        with pytest.raises(RuntimeError):
+            relay_batch(CrashAfterPublish(publisher))  # in Redpanda, but not marked
+        assert relay_batch(publisher) == 3  # so the relay sends them again
+    finally:
+        publisher.close()
+
+    stats = consume_all(broker, topic, expected=6)
+
+    assert stats == {"received": 6, "handled": 3, "duplicates": 3}
+    assert Notification.objects.count() == 2  # one "sent", one "received": not four
+    assert InboxMessage.objects.count() == 3

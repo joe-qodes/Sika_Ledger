@@ -55,6 +55,8 @@ INSTALLED_APPS = [
     "ledger",
     "transfers",
     "providers",
+    "messaging",
+    "notifications",
     "api",
 ]
 
@@ -128,3 +130,9 @@ USE_TZ = True  # store all timestamps in UTC; convert only for display
 
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+
+# --- Messaging (Bit 8) ----------------------------------------------------------
+# Redpanda / Kafka. Port 19092 is the "external" listener in compose.yaml.
+KAFKA_BOOTSTRAP_SERVERS = env("KAFKA_BOOTSTRAP_SERVERS", "localhost:19092")
+TRANSFER_EVENTS_TOPIC = env("TRANSFER_EVENTS_TOPIC", "transfer-events")

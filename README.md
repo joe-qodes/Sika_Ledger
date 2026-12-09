@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 7 of 14 (simulated providers). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 8 of 14 (transactional outbox and events). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -12,7 +12,7 @@ Requires Python 3.13+, and Docker Desktop running.
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
-docker compose up -d --wait          # start PostgreSQL
+docker compose up -d --wait          # start PostgreSQL and Redpanda
 .venv\Scripts\python manage.py migrate
 .venv\Scripts\python -m pytest       # run the tests
 .venv\Scripts\python manage.py seed_demo   # demo accounts and transfers
@@ -43,6 +43,17 @@ initiated ──► reserved ──► completed
 ```
 
 `GET /v1/transfers/<id>` returns a transfer you created; `GET /v1/accounts/<code>` returns an account's balance. Details: [Bit 5 notes](docs/notes/bit-05-transfer-api.md), [Bit 6 notes](docs/notes/bit-06-transfer-state-machine.md).
+
+## Events
+
+Every transfer state change is announced on the Redpanda topic `transfer-events` through a transactional outbox ([Bit 8 notes](docs/notes/bit-08-outbox-and-events.md)). Run the relay and the notifications consumer in their own terminals:
+
+```powershell
+.venv\Scripts\python manage.py relay_outbox             # outbox -> Redpanda
+.venv\Scripts\python manage.py consume_notifications    # Redpanda -> customer notifications
+```
+
+Tests marked `kafka` need `docker compose up -d`; without a broker they are skipped locally (CI requires them).
 
 ## Simulated providers
 
