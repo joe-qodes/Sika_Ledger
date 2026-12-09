@@ -1,0 +1,119 @@
+# Sika Ledger threat model
+
+- **Last reviewed:** 2026-12-09 (Bit 12)
+- **Method:** STRIDE per component, then a ranked list of residual risks.
+
+A threat model answers four questions:
+1. What are we building?
+2. What can go wrong?
+3. What are we doing about it?
+4. Did we do a good job?
+
+Every mitigation below points to the code or test that implements it, so the answer to question 4 can be checked rather than believed.
+
+---
+
+## 1. What we are building
+
+```
+ Client apps ──HTTPS──► API (Django/DRF) ──► PostgreSQL (ledger, transfers, outbox, audit)
+     ▲                       │                        │
+     │ signed webhooks       │                 outbox relay
+     │                       │                        ▼
+ send_webhooks ◄── consume_webhooks ◄────────── Redpanda ──► consume_payouts ──HTTP──► Providers
+                                                          └► consume_notifications
+ recover_transfers, reconcile (scheduled jobs) ◄──────── Provider settlement reports
+```
+
+**What we protect, most valuable first:**
+1. **Money:** customer balances, and money in flight in suspense.
+2. **Ledger integrity:** the record of who owns what.
+3. **Secrets:** API keys, webhook secrets, encryption keys, `SECRET_KEY`.
+4. **Personal data:** names, phone numbers, transaction history.
+5. **Availability:** people depend on mobile money for daily payments.
+
+**Trust boundaries:**
+- the internet → our API;
+- our system → providers (they are other companies);
+- our system → client webhook URLs (chosen by clients);
+- operators and DBAs → production data.
+
+## 2. STRIDE
+
+STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclosure, **D**enial of service, **E**levation of privilege.
+
+### API (client → us)
+
+| Threat | Example | Mitigation | Evidence |
+|---|---|---|---|
+| **S**poofing | Calling the API as another client | 256-bit random API keys, stored only as SHA-256 hashes; Bearer auth | `api/models.py`; `test_api.py` auth tests |
+| **S**poofing | Guessing API keys | 2²⁵⁶ possibilities makes guessing infeasible; failed attempts are audited with the IP | `test_failed_logins_are_audited_without_the_key` |
+| **T**ampering | Altering amount or account in transit | HTTPS only in production (redirect + HSTS) | `check --deploy` in CI |
+| **T**ampering | `amount: "30.00"`, `true`, negatives | Strict integer pesewas field | `api/serializers.py`; validation tests |
+| **R**epudiation | "I never sent that transfer" | Every transfer records `created_by`; idempotency records keep the request fingerprint | `api/idempotency.py` |
+| **I**nfo disclosure | Reading other clients' transfers | Lookups scoped to `created_by`; 404, not 403 | `test_client_cannot_see_another_clients_transfer` |
+| **D**oS | A client in a retry loop, or a stolen key draining a wallet | Per-client rate limits (60 transfers/min, 600 requests/min), 429 with `Retry-After` | `test_too_many_transfers_get_429_with_retry_after` |
+| **E**levation | Moving money from someone else's wallet | ⚠ **Not mitigated:** any client may name any source account. See R1 | — |
+
+### Ledger and database
+
+| Threat | Mitigation | Evidence |
+|---|---|---|
+| **T**ampering by application bugs | Balanced entries, non-negative wallets and allowed transitions are enforced **in PostgreSQL** (constraints, triggers) | Bits 2, 4, 6 and 9 tests |
+| **T**ampering with history | Ledger, transfer events, payouts, reports and audit are append-only (triggers) | append-only tests |
+| **T**ampering by a DBA who disables triggers | **Audit log hash chain** detects changes and removals | `test_tampering_by_someone_who_bypasses_the_trigger_is_detected` |
+| **I**nfo disclosure from a stolen backup | API keys hashed; **webhook secrets encrypted** (Fernet), keys kept outside the database | `test_the_database_holds_only_ciphertext`, `test_without_the_key_a_stolen_backup_is_useless` |
+| **T**ampering with encrypted values | Authenticated encryption: altered values fail to decrypt | `test_altered_ciphertext_is_refused_not_misread` |
+
+### Providers (us → them, and their reports)
+
+| Threat | Mitigation | Evidence |
+|---|---|---|
+| Paying twice on retries | Provider idempotency by reference; decided payouts are immutable | Bits 7 and 9 tests |
+| Refunding a payment that was made | UNKNOWN never reversed; needs_review after 24 h | Bit 9 experiment (20% loss without it) |
+| A provider's mistakes, fees or fraud | Daily reconciliation, line by line | Bit 10 tests |
+| A forged or corrupted settlement report | Strict parser; whole-file rejection; SHA-256 stored | Bit 10 tests. ⚠ Report authenticity: see R4 |
+
+### Webhooks (us → client URLs)
+
+| Threat | Mitigation | Evidence |
+|---|---|---|
+| **S**poofing: fake webhooks to a client | HMAC-SHA256 over timestamp + raw body | `test_webhooks.py` signing tests |
+| Replay of a captured webhook | Signed timestamp, 5-minute tolerance | `test_a_replayed_webhook_cannot_be_made_fresh_by_editing_its_timestamp` |
+| **SSRF**: using our server to reach internal systems | https only; public addresses only, checked at registration and at every delivery; no redirects | `test_dangerous_urls_are_refused`, `test_delivery_rechecks_the_address`; the redirect experiment |
+| **I**nfo disclosure of secrets in logs or audit | The secret is shown once; never logged or audited | `test_webhook_endpoint_changes_are_audited_without_the_secret` |
+
+### Operations
+
+| Threat | Mitigation | Evidence |
+|---|---|---|
+| Running production with development keys | `SECRET_KEY` and `FIELD_ENCRYPTION_KEYS` are required when `DEBUG` is off; empty values fail at start-up | `config/settings.py` |
+| Insecure deployment settings | `check --deploy --fail-level WARNING` in CI | `.github/workflows/ci.yml` |
+| Vulnerable dependencies | Exact pins; `pip-audit` in CI | CI |
+| Common insecure code patterns | Ruff Bandit (`S`) rules on all code | `pyproject.toml` |
+| Key compromise | Key rotation without downtime (`rotate_encryption_keys`) | `test_key_rotation` |
+| Silent abuse | Audit events for auth failures, rate-limit breaches, endpoint changes, key rotation and payouts sent to review | `security/audit.py` |
+
+## 3. Residual risks, ranked
+
+| # | Risk | Why it matters | Plan |
+|---|---|---|---|
+| **R1** | **No account ownership check.** Any API client can debit any wallet it names. | Today the API is effectively *server-to-server for one trusted operator*. Opening it to third parties would let one client move another's customers' money. | Before any multi-tenant use: bind wallets to clients, plus customer authorisation (PIN/OTP) for debits. |
+| R2 | Keys come from environment variables. | Visible to anyone with shell access on the server; easy to leak in logs or crash dumps. | A secrets manager or KMS in deployment (Bit 13). |
+| R3 | No limit on failed logins per IP. | Not a guessing risk (256-bit keys), but noisy traffic costs resources. | Rate limit by IP at the API gateway or proxy (Bit 13). |
+| R4 | Settlement reports aren't authenticated. | A forged report could hide breaks. | Fetch over mutual TLS / SFTP with pinned host keys, or require signed reports. |
+| R5 | The tail of the audit log can be truncated without detection. | The chain proves the middle is intact, not that nothing came after the last event. | Periodically publish the head hash outside the database (anchoring). |
+| R6 | DNS check/use gap in webhook delivery. | A fast-rebinding DNS name could slip through. | Send webhooks through an egress proxy that enforces the address rules. |
+| R7 | Admin site protected only by Django passwords. | An admin can see personal data. | 2FA, IP allow-list, or SSO for `/admin` in deployment. |
+| R8 | No encryption of personal data columns (names, phone numbers). | A backup leak exposes customers. | Encrypt or tokenise personal-data columns where queries allow. |
+
+## 4. Did we do a good job?
+
+Each mitigation above has a test or a CI check. Five were shown to matter by **breaking them on purpose**:
+- overdrafts without locks (Bit 4);
+- double processing without idempotency (Bit 5);
+- refunds on guesses (Bit 9);
+- redirects reaching 10.0.0.7 (Bit 11);
+- chain forks and miscounted rate limits without atomicity (Bit 12).
+
+Review this document whenever a trust boundary changes, for example when a new provider, a new client type or a new deployment environment is added.

@@ -81,7 +81,7 @@ class ProviderState:
         self.accounts: dict[str, dict] = {}
         self.credits: dict[str, dict] = {}  # reference -> stored result
         self.chaos = ChaosConfig()
-        self.random = random.Random()
+        self.random = random.Random()  # noqa: S311  (chaos dice, not security)
 
     def roll(self, rate: float) -> bool:
         with self.lock:
@@ -124,7 +124,7 @@ def create_app(name: str = "volta-wallet", currency: str = "GHS") -> FastAPI:
     def set_chaos(config: ChaosConfig):
         with state.lock:
             state.chaos = config
-            state.random = random.Random(config.seed)
+            state.random = random.Random(config.seed)  # noqa: S311  (seeded on purpose)
         return config
 
     @app.post("/_accounts", status_code=201)

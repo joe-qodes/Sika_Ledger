@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from ledger.models import Account
 from ledger.services import LedgerError
 from providers.payouts import advance_transfer, create_payout_transfer
+from security import audit
 from transfers.models import Transfer
 from transfers.services import create_transfer
 from webhooks.models import WebhookEndpoint
@@ -150,6 +151,13 @@ class WebhookEndpointListView(APIView):
             url=serializer.validated_data["url"],
             secret=WebhookEndpoint.new_secret(),
         )
+        audit.record(
+            "webhook_endpoint.created",
+            actor=f"api_client:{request.user.pk}",
+            target=f"webhook_endpoint:{endpoint.pk}",
+            ip=audit.client_ip(request),
+            details={"url": endpoint.url},  # never the secret
+        )
         return Response(_endpoint_body(endpoint, include_secret=True), status=201)
 
 
@@ -159,4 +167,10 @@ class WebhookEndpointDetailView(APIView):
         endpoint = get_object_or_404(WebhookEndpoint, pk=endpoint_id, client=request.user)
         endpoint.is_active = False
         endpoint.save(update_fields=["is_active"])
+        audit.record(
+            "webhook_endpoint.disabled",
+            actor=f"api_client:{request.user.pk}",
+            target=f"webhook_endpoint:{endpoint.pk}",
+            ip=audit.client_ip(request),
+        )
         return Response(status=204)

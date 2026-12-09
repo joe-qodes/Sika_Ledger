@@ -66,7 +66,7 @@ class ProviderClient:
         self.backoff_base = backoff_base
         self.backoff_cap = backoff_cap
         self.sleep = sleep  # injectable, so tests don't really wait
-        self.rng = rng or random.Random()
+        self.rng = rng or random.Random()  # noqa: S311  (retry jitter, not security)
 
     def close(self) -> None:
         self.http.close()

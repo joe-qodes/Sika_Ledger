@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 11 of 14 (signed webhooks). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 12 of 14 (security hardening). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -60,6 +60,17 @@ The answer is `202 Accepted` with `"status": "reserved"`; follow it with `GET /v
 .venv\Scripts\python manage.py consume_payouts       # sends reserved payouts to providers
 .venv\Scripts\python manage.py recover_transfers     # finishes anything left unfinished
 ```
+
+## Security
+
+See the **[threat model](docs/security/threat-model.md)** for what is protected, how, and what isn't yet. In short: API keys are hashed; webhook secrets are encrypted at rest; each API client is rate-limited; sensitive actions go to a hash-chained audit log; CI runs `check --deploy`, `pip-audit` and security lint rules.
+
+```powershell
+.venv\Scripts\python manage.py verify_audit_log          # is the audit log intact?
+.venv\Scripts\python manage.py rotate_encryption_keys    # after putting a new key first
+```
+
+Production needs `DJANGO_SECRET_KEY` and `FIELD_ENCRYPTION_KEYS`; the server refuses to start without them.
 
 ## Webhooks
 

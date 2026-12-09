@@ -17,11 +17,26 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
         try:
             client = ApiClient.objects.get(key_hash=hash_api_key(raw_key.strip()))
         except ApiClient.DoesNotExist:
+            _audit_failure(request, "unknown_key")
             raise exceptions.AuthenticationFailed("invalid API key") from None
         if not client.is_active:
+            _audit_failure(request, "disabled_key", client)
             raise exceptions.AuthenticationFailed("API key is disabled")
         return (client, None)
 
     def authenticate_header(self, request):
         # Makes DRF answer 401 (not 403) and tell the client which scheme to use.
         return "Bearer"
+
+
+def _audit_failure(request, reason: str, client=None) -> None:
+    """Record a failed login (Bit 12). Never record the key itself, not even part of it."""
+    from security.audit import client_ip, record
+
+    record(
+        "auth.failed",
+        actor=f"api_client:{client.pk}" if client else "anonymous",
+        target=request.path,
+        ip=client_ip(request),
+        details={"reason": reason},
+    )

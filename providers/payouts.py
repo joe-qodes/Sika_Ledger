@@ -27,6 +27,7 @@ from django.utils import timezone
 
 from ledger.models import Account, AccountKind
 from ledger.services import LedgerError
+from security import audit
 from transfers.models import Transfer, TransferState
 from transfers.services import complete, create_transfer, process_internal_transfer, reserve
 from transfers.services import reverse as reverse_transfer
@@ -226,8 +227,15 @@ def recover(*, now=None, stale_after=timedelta(seconds=30), client_factory=get_c
     too_old = undecided.filter(
         status__in=[PayoutStatus.PENDING, PayoutStatus.UNKNOWN], created_at__lt=now - REVIEW_AFTER
     )
-    if moved := too_old.update(status=PayoutStatus.NEEDS_REVIEW, updated_at=now):
-        done["needs_review"] += moved
+    for payout_id in list(too_old.values_list("pk", flat=True)):
+        moved = Payout.objects.filter(
+            pk=payout_id, status__in=[PayoutStatus.PENDING, PayoutStatus.UNKNOWN]
+        ).update(status=PayoutStatus.NEEDS_REVIEW, updated_at=now)
+        if moved:
+            done["needs_review"] += 1
+            audit.record(
+                "payout.needs_review", actor="recovery-job", target=f"transfer:{payout_id}"
+            )
 
     # e) Sent, outcome unknown: ask the provider. (Before f, so a "not found" is re-sent
     #    in this same pass.)

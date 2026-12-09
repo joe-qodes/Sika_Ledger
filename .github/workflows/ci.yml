@@ -28,6 +28,7 @@ jobs:
     env:
       DJANGO_DEBUG: "false"
       DJANGO_SECRET_KEY: ci-only-not-secret
+      FIELD_ENCRYPTION_KEYS: vOQQQLjlOk1RUjTPrycDxSCbc_MffFzgkD2odxMVEaA=  # CI only, not secret
       POSTGRES_PASSWORD: ci-password
       POSTGRES_HOST: localhost
       POSTGRES_PORT: "5433"
@@ -61,3 +62,12 @@ jobs:
 
       - name: Test
         run: pytest
+
+      # --- Security checks (Bit 12) ---------------------------------------------
+      - name: Django deployment checklist
+        run: |
+          # A long random key, as production would have; the short CI key above would warn.
+          DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"             python manage.py check --deploy --fail-level WARNING
+
+      - name: Known vulnerabilities in dependencies
+        run: pip-audit -r requirements.txt

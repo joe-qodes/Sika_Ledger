@@ -6,16 +6,17 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from security.fields import EncryptedTextField
+
 
 class WebhookEndpoint(models.Model):
     """A URL where a client wants to hear about its transfers."""
 
     client = models.ForeignKey("api.ApiClient", on_delete=models.PROTECT, related_name="webhooks")
     url = models.URLField(max_length=500)
-    # Unlike API keys (stored hashed, Bit 5), this secret must be stored as-is:
-    # we need it to COMPUTE signatures, not just to check them.
-    # Encrypting it at rest is part of Bit 12's secrets handling.
-    secret = models.CharField(max_length=100, editable=False)
+    # Unlike API keys (stored hashed, Bit 5), this secret can't be hashed: we
+    # need it to COMPUTE signatures. So it's encrypted at rest (Bit 12).
+    secret = EncryptedTextField(editable=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

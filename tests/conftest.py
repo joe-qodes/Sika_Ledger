@@ -10,6 +10,14 @@ from provider_sim.server import BackgroundProvider, BackgroundServer
 from transfers.services import ensure_suspense_account
 
 
+@pytest.fixture(autouse=True)
+def _plain_http_test_client(settings):
+    """With DEBUG off (as in CI), Django redirects http to https. The test client
+    speaks http, so the redirect is switched off here; `check --deploy` in CI
+    makes sure it stays on in production."""
+    settings.SECURE_SSL_REDIRECT = False
+
+
 @pytest.fixture
 def accounts(db):
     """A small set of accounts used across tests: two wallets, a settlement account, fees."""

@@ -39,7 +39,45 @@ DEBUG = env_bool("DJANGO_DEBUG", default=False)
 # production server fails loudly instead of running with a known key.
 SECRET_KEY = env("DJANGO_SECRET_KEY", "dev-only-insecure-key" if DEBUG else None)
 
+# Keys for encrypting secrets stored in the database (Bit 12). Comma-separated:
+# the FIRST encrypts, ALL can decrypt, so a new key can be added in front and
+# old data re-encrypted (manage.py rotate_encryption_keys) before the old key
+# is removed. Like SECRET_KEY, required in production.
+FIELD_ENCRYPTION_KEYS = [
+    k.strip()
+    for k in env(
+        "FIELD_ENCRYPTION_KEYS",
+        "yuxLTKp3QC2O-R29KauPz_oH1JvAFeQT0o8ugifw1ZI=" if DEBUG else None,  # dev only
+    ).split(",")
+    if k.strip()
+]
+if not FIELD_ENCRYPTION_KEYS:
+    raise ImproperlyConfigured("FIELD_ENCRYPTION_KEYS is set but contains no keys")
+
 ALLOWED_HOSTS = [h for h in env("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h]
+
+
+# --- Transport security (Bit 12) ------------------------------------------------
+# In production every request must arrive over HTTPS. These settings are
+# exactly what `manage.py check --deploy` asks for.
+if not DEBUG:
+    # Plain http requests are redirected to https...
+    SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)
+    # ...and browsers are told to never use http for this site again (HSTS), for a year.
+    SECURE_HSTS_SECONDS = int(env("DJANGO_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    # Preloading hard-codes "https only" into browsers and takes months to undo,
+    # so it's a deliberate opt-in by the domain's owner, not a default.
+    SECURE_HSTS_PRELOAD = env_bool("DJANGO_HSTS_PRELOAD", False)
+    if not SECURE_HSTS_PRELOAD:
+        SILENCED_SYSTEM_CHECKS = ["security.W021"]
+    # Admin login cookies are never sent over plain http.
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # Behind a load balancer that terminates TLS, Django sees plain http. Trust the
+    # proxy's X-Forwarded-Proto header ONLY if the proxy is configured to set it.
+    if env_bool("DJANGO_BEHIND_TLS_PROXY", False):
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 
 # --- Applications ---------------------------------------------------------
@@ -59,6 +97,7 @@ INSTALLED_APPS = [
     "notifications",
     "reconciliation",
     "webhooks",
+    "security",
     "api",
 ]
 
@@ -69,6 +108,7 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "EXCEPTION_HANDLER": "api.errors.exception_handler",
+    "DEFAULT_THROTTLE_CLASSES": ["security.ratelimit.ApiClientRateThrottle"],
     "UNAUTHENTICATED_USER": None,
 }
 
@@ -157,3 +197,9 @@ PAYOUT_CLIENT_OPTIONS = {"timeout": 2.0, "max_attempts": 3, "backoff_base": 0.2}
 WEBHOOK_ALLOW_HTTP = env_bool("WEBHOOK_ALLOW_HTTP", DEBUG)
 WEBHOOK_ALLOW_PRIVATE_HOSTS = env_bool("WEBHOOK_ALLOW_PRIVATE_HOSTS", DEBUG)
 WEBHOOK_TIMEOUT = 5.0
+
+# --- Rate limits (Bit 12): (requests, window in seconds), per API client ------------
+RATE_LIMITS = {
+    "transfer_create": (int(env("RATE_LIMIT_TRANSFERS_PER_MINUTE", "60")), 60),
+    "default": (int(env("RATE_LIMIT_REQUESTS_PER_MINUTE", "600")), 60),
+}

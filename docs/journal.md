@@ -529,3 +529,51 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 12: Security hardening (2026-12-09)
+
+**Built:**
+- **`security` app:**
+  - `crypto.py` + `EncryptedTextField` (Fernet; keys in `FIELD_ENCRYPTION_KEYS`; `rotate_encryption_keys`);
+  - `ratelimit.py` (per-client fixed windows via one atomic upsert; 60 transfers and 600 requests per minute; 429 with `Retry-After`; `prune_rate_limits`);
+  - `audit.py` + `AuditEvent` (append-only trigger, SHA-256 hash chain, advisory lock, `verify_audit_log`).
+- **Webhook secrets encrypted at rest.** The migration encrypted the existing secret, and rolling it back decrypts it.
+- **Audit events** for auth failures, API client creation, webhook endpoint changes, rate-limit breaches, key rotation, and payouts sent to review.
+- **Production transport settings:** SSL redirect, HSTS, secure cookies, an opt-in trusted proxy header, opt-in HSTS preload. `check --deploy` went from 4 warnings to 0.
+- **CI:** `check --deploy --fail-level WARNING`, `pip-audit`, Ruff Bandit rules (`S`).
+- **Threat model:** `docs/security/threat-model.md`.
+- **Tests:** 16 in `test_security.py`. 242 in total, passing locally and with CI's settings.
+- **Decision:** ADR-0014.
+
+**Why:** correctness isn't security. Secrets were in plaintext; nothing stopped API abuse; there was no record of sensitive actions; production settings were incomplete.
+
+**Evidence:**
+- **Encryption:** the database holds `fernet:gAAAA...`; a different key can't read it; an altered ciphertext is refused; rotation works.
+- **Rate limiting:** 5 requests with a limit of 3 gave 201, 201, 201, 429, 429, with one audit event. Reads are unaffected, and other clients too. 10 simultaneous hits were counted 1 to 10 exactly.
+- **Audit chain:** a DBA-style edit and delete (trigger disabled) were both detected.
+- **Experiment 1:** without the advisory lock, the chain forked on 3 of 3 runs.
+- **Experiment 2:** with read-then-write counting, 10 simultaneous requests were counted as 1, 1, 1, 1, 1, 2…. Code restored after both.
+- **Scans:** `pip-audit` found no known vulnerabilities. Bandit found 3 non-cryptographic `random` uses, all deliberate (chaos, jitter) and annotated.
+
+**Problems hit:**
+- **CI would have broken:** the HTTPS redirect, on when `DEBUG` is off, would have failed 35 API tests, and a missing encryption key would have stopped settings loading. Both found by running the suite with CI's environment locally. Fixed with an autouse fixture and a CI-only key.
+- **A trap in `.env.example`:** an empty `FIELD_ENCRYPTION_KEYS=` would have given an empty key list. Commented the line out, and empty values now fail at start-up.
+- **A wrong citation:** the threat model cited a test name that doesn't exist. Found by checking every cited name against the test files.
+- **Audit spam:** my first rate-limit audit code would have logged every refused request; it now logs the first per window.
+- **`dbshell` needs `psql`, which isn't installed;** used a Django shell query instead.
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-12-security-hardening.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-
