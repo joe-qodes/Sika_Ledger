@@ -5,6 +5,7 @@ import logging
 import time
 from collections.abc import Callable
 
+from django.conf import settings
 from django.db import connection, transaction
 
 from observability.context import new_request_id, request_id
@@ -67,7 +68,9 @@ def consume(
     consumer = Consumer(
         {
             "bootstrap.servers": bootstrap_servers,
-            "group.id": consumer_name,
+            # Prefixed per environment (Bit 14): environments sharing a broker must not
+            # share consumer groups, or each one's consumers stall the other's.
+            "group.id": settings.KAFKA_GROUP_PREFIX + consumer_name,
             "enable.auto.commit": False,  # we decide when a message counts as done
             "auto.offset.reset": "earliest",
         }

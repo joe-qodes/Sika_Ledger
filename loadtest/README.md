@@ -6,13 +6,13 @@
 
 ```bash
 python deploy/make_local_env.py                       # once: secrets for the local stack
-RATE_LIMIT_TRANSFERS_PER_MINUTE=1000000 docker compose --profile app up -d --build --wait
+RATE_LIMIT_TRANSFERS_PER_MINUTE=1000000 VELOCITY_HOURLY_TRANSFERS=1000000 docker compose --profile app up -d --build --wait
 docker compose exec -T api python manage.py shell -c "$(cat loadtest/seed.py)"   # prints a key
 python loadtest/run.py --key sk_... --concurrency 1 5 10 20 40 --seconds 20
 docker compose exec -T api python manage.py verify_ledger                        # money still right?
 ```
 
-The rate limit is raised **only for the test**. With the normal 60 transfers per minute, the test would just be measuring the limiter.
+The rate limit and velocity rule are raised **only for the test**. With the normal limits (60 transfers per minute per client, 30 per hour per wallet), the test would just be measuring the limiters.
 
 ## Results (2026-12-09)
 
@@ -58,3 +58,14 @@ The rate limit is raised **only for the test**. With the normal 60 transfers per
 2. **Faster disk, and PostgreSQL group commit** (`commit_delay`).
 3. **More suspense shards** (fewer collisions at high concurrency).
 4. **Never `synchronous_commit = off`.** It would multiply throughput, by acknowledging transfers that a crash can then forget. For a ledger that's lost money.
+
+## Chaos experiment (Bit 14)
+
+```bash
+python loadtest/chaos.py --key sk_...
+```
+
+While 8 clients send internal transfers and a 9th sends 40 payouts (retrying with the same idempotency key, like a real app), it SIGKILLs the **api**, the **payout consumer**, the **relay**, then **the database**, and starts each again. Result on 2026-12-09 ([results/chaos.txt](results/chaos.txt)):
+- 776 internal transfers and 40 payouts were acknowledged; 0 were unfinished 74 s after start.
+- All 7 checks passed: final states; no acknowledged transfer lost; 40 payouts for 40 requests; the provider received exactly our accepted total; invariants hold; reconciliation clean.
+- The recovery job sent 16 payouts orphaned by the consumer kill. Five workers crashed when the database died, and Docker restarted them. No reconnection code was needed (crash-only design).

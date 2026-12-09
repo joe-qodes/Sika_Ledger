@@ -92,6 +92,7 @@ An **invariant** is a statement that must be true at every moment, no matter wha
 | INV-4 | Postings are never modified or deleted |
 | INV-5 | Each client request (identified by its idempotency key) changes money at most once |
 | INV-6 | Every transfer eventually reaches a final state: completed or reversed |
+| INV-7 | Money in suspense equals the total of transfers in flight *(added in Bit 6)* |
 
 INV-2 follows from INV-1, but we test it separately because it's a cheap, powerful health check of the whole system.
 

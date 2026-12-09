@@ -11,6 +11,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from messaging.inbox import consume
+from messaging.shutdown import stop_on_sigterm
 from providers.payouts import handle_payout_event
 
 
@@ -21,6 +22,7 @@ class Command(BaseCommand):
         parser.add_argument("--idle", type=float, default=None, help="stop after N idle seconds")
 
     def handle(self, *args, **opts):
+        stop_on_sigterm()  # a container stop must take the clean exit path
         self.stdout.write(f"Payout worker on {settings.TRANSFER_EVENTS_TOPIC}. Ctrl+C to stop.")
         try:
             stats = consume(

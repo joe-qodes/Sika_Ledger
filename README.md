@@ -2,11 +2,25 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 13 of 14 (containers, observability, load testing). Learning and portfolio project; all providers are simulated.
+> **Status:** complete (Bit 14 of 14). Learning and portfolio project; all providers are simulated, and it imitates no real company.
+
+**Start here:** [the case study](docs/case-study.md) (the story and the evidence, 5 minutes) · [architecture](docs/architecture.md) · [requirements, each marked met or not](docs/requirements.md)
+
+## At a glance
+
+| | |
+|---|---|
+| **What** | A double-entry ledger + payment switch: internal transfers, payouts to other providers, events, reconciliation, signed webhooks |
+| **Stack** | Python 3.15, Django 6 + DRF, PostgreSQL 17, Redpanda (Kafka), Docker, Prometheus, Grafana |
+| **Correctness** | 7 invariants enforced **in PostgreSQL** as well as in code; 280 tests (92% coverage, enforced in CI), including property-based and concurrency tests |
+| **Proven under failure** | API, consumer, relay and **database** SIGKILLed under load: 0 transfers lost or stuck, 0 duplicate payouts, reconciliation clean ([chaos test](loadtest/README.md#chaos-experiment-bit-14)) |
+| **Measured** | ~58 transfers/s on a laptop after finding and fixing a hot-row bottleneck (it was ~32/s); **below the 200/s target**, and [explained](docs/requirements.md) rather than hidden |
+| **Security** | Hashed API keys, encrypted secrets, rate limits, velocity rules, hash-chained audit log, SSRF guard, [threat model](docs/security/threat-model.md) |
+| **Decisions** | [17 ADRs](docs/adr/), each with context, consequences and alternatives |
 
 ## Quickstart (Windows, PowerShell)
 
-Requires Python 3.13+, and Docker Desktop running.
+Requires Python 3.15 (what CI and the image use), and Docker Desktop running.
 
 ```powershell
 python -m venv .venv
@@ -139,7 +153,7 @@ Load test results and how to rerun them: **[loadtest/README.md](loadtest/README.
 
 ## How this project is built
 
-The project is built in small **bits**. Each bit introduces one concept, adds the code for it with tests, and ends with a journal entry in `docs/journal.md`.
+The project was built in small **bits**. Each bit introduced one concept, with code, tests, an experiment that breaks it on purpose, a concept note, an ADR and a journal entry. The table shows what was actually built; it differs from the Bit 0 plan where the project taught me something.
 
 | Bit | Topic | Key concept |
 |---|---|---|
@@ -147,21 +161,27 @@ The project is built in small **bits**. Each bit introduces one concept, adds th
 | 1 | Project setup | Django + PostgreSQL in Docker, pytest, CI |
 | 2 | Ledger data model | Accounts, entries, postings, database constraints |
 | 3 | Posting entries | Database transactions and atomicity |
-| 4 | Concurrency | Race conditions, row locks, isolation levels |
-| 5 | Transfer API | REST design, idempotency keys |
-| 6 | Transfer lifecycle | State machines |
-| 7 | Simulated providers | Failure injection, timeouts |
-| 8 | Reliable events | Transactional outbox, message queue (Redpanda) |
-| 9 | Cross-provider transfers | Sagas, compensation, the timeout ambiguity |
-| 10 | Reconciliation | Detecting and resolving mismatches |
-| 11 | Protection | Velocity rules, rate limiting, signed webhooks |
-| 12 | Breaking it on purpose | Property-based and chaos testing |
-| 13 | Measuring it | Load testing (k6), tracing, metrics |
-| 14 | Presentation | OpenAPI documentation, demo, write-up |
+| 4 | Concurrency | Race conditions, row locks, lock ordering |
+| 5 | Transfer API | REST design, API keys, idempotency keys |
+| 6 | Transfer lifecycle | State machine, suspense account, resumable steps |
+| 7 | Simulated providers | Failure injection, timeouts, the three outcomes |
+| 8 | Reliable events | Transactional outbox, Redpanda, idempotent consumers |
+| 9 | Payouts | Status checks, never refunding a guess, the recovery job |
+| 10 | Reconciliation | Matching settlement reports, breaks, append-only evidence |
+| 11 | Webhooks | HMAC signatures, replay protection, retries, SSRF |
+| 12 | Security hardening | Encryption at rest, rate limits, audit log, threat model |
+| 13 | Deploy, observe, load | Containers, metrics, logs, request IDs; a hot-row bottleneck found and fixed |
+| 14 | Final review | Requirements audit, velocity rules, property and chaos tests, write-up |
+
+**Planned but not built:** an OpenAPI (Swagger) description of the API. The endpoints are documented in this README instead.
 
 ## Documentation
 
-- [Requirements](docs/requirements.md)
+- [Case study](docs/case-study.md)
+- [Architecture](docs/architecture.md)
+- [Requirements](docs/requirements.md), each marked met or not met
+- [Threat model](docs/security/threat-model.md)
+- [Load and chaos tests](loadtest/README.md)
 - [Engineering journal](docs/journal.md)
 - [Architecture decisions](docs/adr/)
 - [Concept notes per bit](docs/notes/)

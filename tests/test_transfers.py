@@ -247,7 +247,8 @@ def test_one_transfer_advanced_by_several_workers_at_once_moves_money_once(ama_h
 
 
 @pytest.mark.django_db
-def test_transfers_are_spread_over_the_suspense_shards(ama_has_100):
+def test_transfers_are_spread_over_the_suspense_shards(ama_has_100, settings):
+    settings.VELOCITY_LIMITS = {"daily_amount": 10**9, "hourly_count": 10**9}  # not under test
     for _ in range(40):
         reserve(new_transfer(amount=100).id)
 
@@ -271,3 +272,15 @@ def test_changing_the_shard_count_never_strands_money_in_flight(ama_has_100):
     # Every shard back to 0: a total of 0 could hide +3,000 in one and -3,000 in another.
     assert {a.code: a.balance for a in services.suspense_accounts() if a.balance} == {}
     assert get_balance(ama_has_100["kofi"]) == 3_000
+
+
+@pytest.mark.django_db
+def test_reversing_twice_returns_the_money_once(ama_has_100):
+    transfer = new_transfer()
+    reserve(transfer.id)
+    reverse(transfer.id, reason="first")
+
+    again = reverse(transfer.id, reason="second")
+
+    assert again.state == "reversed"
+    assert get_balance(ama_has_100["ama"]) == 10_000  # not 13,000

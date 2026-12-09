@@ -13,6 +13,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from messaging.outbox import KafkaPublisher, PublishError, ensure_topic, relay_batch
+from messaging.shutdown import stop_on_sigterm
 
 
 class Command(BaseCommand):
@@ -24,6 +25,7 @@ class Command(BaseCommand):
         parser.add_argument("--batch-size", type=int, default=100)
 
     def handle(self, *args, **opts):
+        stop_on_sigterm()  # a container stop must take the clean exit path
         servers = settings.KAFKA_BOOTSTRAP_SERVERS
         ensure_topic(servers, settings.TRANSFER_EVENTS_TOPIC)
         publisher = KafkaPublisher(servers)

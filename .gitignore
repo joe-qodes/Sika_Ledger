@@ -8,3 +8,6 @@ __pycache__/
 staticfiles/
 deploy/local.env
 deploy/metrics_token
+.hypothesis/
+.coverage
+htmlcov/

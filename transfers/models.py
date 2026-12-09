@@ -115,7 +115,11 @@ class Transfer(models.Model):
                 ),
             ),
         ]
-        indexes = [models.Index(fields=["state"])]
+        indexes = [
+            models.Index(fields=["state"]),
+            # Velocity rules (Bit 14) ask "what did this wallet send recently?" on every reserve.
+            models.Index(fields=["source", "created_at"], name="transfer_source_recent"),
+        ]
 
     @property
     def is_final(self) -> bool:

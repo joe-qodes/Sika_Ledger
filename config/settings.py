@@ -191,6 +191,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Redpanda / Kafka. Port 19092 is the "external" listener in compose.yaml.
 KAFKA_BOOTSTRAP_SERVERS = env("KAFKA_BOOTSTRAP_SERVERS", "localhost:19092")
 TRANSFER_EVENTS_TOPIC = env("TRANSFER_EVENTS_TOPIC", "transfer-events")
+# Prepended to consumer group names, so environments sharing one broker stay apart.
+KAFKA_GROUP_PREFIX = env("KAFKA_GROUP_PREFIX", "")
 
 # --- Providers (Bit 9) -----------------------------------------------------------
 # Other wallet operators and banks we can pay out to. Locally these are the
@@ -215,6 +217,12 @@ WEBHOOK_TIMEOUT = 5.0
 RATE_LIMITS = {
     "transfer_create": (int(env("RATE_LIMIT_TRANSFERS_PER_MINUTE", "60")), 60),
     "default": (int(env("RATE_LIMIT_REQUESTS_PER_MINUTE", "600")), 60),
+}
+
+# Velocity rules (FR-11, Bit 14): per customer wallet, checked when money is reserved.
+VELOCITY_LIMITS = {
+    "daily_amount": int(env("VELOCITY_DAILY_PESEWAS", "2000000")),  # GHS 20,000 per 24 hours
+    "hourly_count": int(env("VELOCITY_HOURLY_TRANSFERS", "30")),  # transfers per hour
 }
 
 # --- Observability (Bit 13) ---------------------------------------------------------

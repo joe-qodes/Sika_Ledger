@@ -235,3 +235,15 @@ def test_webhook_endpoint_changes_are_audited_without_the_secret(settings):
     assert actions == ["webhook_endpoint.created", "webhook_endpoint.disabled"]
     everything = json.dumps(list(AuditEvent.objects.values("details", "target")))
     assert created["secret"] not in everything
+
+
+@pytest.mark.django_db
+def test_old_rate_limit_windows_are_pruned():
+    from security.models import RateLimitCounter
+    from security.ratelimit import prune
+
+    hit("client:1", 60, now=timezone.now() - timedelta(hours=2))
+    hit("client:1", 60)
+
+    assert prune() == 1
+    assert RateLimitCounter.objects.count() == 1  # the current window stays

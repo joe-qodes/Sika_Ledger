@@ -8,6 +8,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
+from messaging.shutdown import stop_on_sigterm
 from providers.payouts import find_unfinished, recover
 
 
@@ -19,6 +20,7 @@ class Command(BaseCommand):
         parser.add_argument("--interval", type=float, default=30.0)
 
     def handle(self, *args, **opts):
+        stop_on_sigterm()  # a container stop must take the clean exit path
         try:
             while True:
                 done = recover()

@@ -60,8 +60,8 @@ jobs:
       - name: Check for missing migrations
         run: python manage.py makemigrations --check --dry-run
 
-      - name: Test
-        run: pytest
+      - name: Test (with coverage; fails below 90%)
+        run: pytest --cov --cov-report=term --cov-fail-under=90
 
       # --- Security checks (Bit 12) ---------------------------------------------
       - name: Django deployment checklist

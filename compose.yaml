@@ -13,19 +13,21 @@ x-app: &app
   env_file: deploy/local.env  # generated secrets, git-ignored
   environment: &app-env
     DJANGO_DEBUG: "false"
-    # The stack has its OWN database and topic, so it never mixes with your
+    # The stack has its OWN database, topic and consumer groups, so it never mixes with your
     # development data (a different encryption key couldn't read it anyway).
     POSTGRES_HOST: stack-db
     POSTGRES_PORT: "5432"
     POSTGRES_PASSWORD: sika-stack-password  # matches stack-db: local only
     KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
     TRANSFER_EVENTS_TOPIC: stack.transfer-events
+    KAFKA_GROUP_PREFIX: "stack."  # its consumer groups too (found in Bit 14)
     PROVIDER_VOLTA_WALLET_URL: http://volta:9001
     DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api
     # No TLS proxy in front of this LOCAL stack, so don't redirect to https.
     # In production a proxy terminates TLS and this stays on (the default).
     DJANGO_SECURE_SSL_REDIRECT: "false"
     RATE_LIMIT_TRANSFERS_PER_MINUTE: ${RATE_LIMIT_TRANSFERS_PER_MINUTE:-60}
+    VELOCITY_HOURLY_TRANSFERS: ${VELOCITY_HOURLY_TRANSFERS:-30}
     LOG_FORMAT: json
   restart: unless-stopped
   depends_on: &app-deps

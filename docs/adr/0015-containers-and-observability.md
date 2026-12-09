@@ -1,6 +1,6 @@
 # ADR-0015: One container image, Compose for the whole system, and Prometheus metrics, JSON logs and request IDs
 
-- **Status:** Accepted
+- **Status:** Accepted; amended in Bit 14 (see the end)
 - **Date:** 2026-12-09
 
 ## Context
@@ -44,3 +44,8 @@ Every process (API, relay, three consumers, webhook sender, recovery job, provid
 - **Metrics endpoints in every worker:** more ports and scrape targets. The database already sees their work.
 - **OpenTelemetry tracing:** richer (timings per step), and the request ID is the first step towards it. A later improvement.
 - **Pushing metrics (StatsD):** Prometheus pulling makes "the target is down" itself visible.
+
+## Amendments (Bit 14)
+
+- **Consumer groups are prefixed per environment** (`KAFKA_GROUP_PREFIX`; the stack uses `stack.`). The stack had its own database and topic, but shared consumer-group names with development and tests on the same broker. Every new consumer then forced a rebalance of the other environment's group. Found through a flaky test.
+- **Workers stop cleanly on SIGTERM** (`messaging/shutdown.py`). Python's default for SIGTERM skips `finally:` blocks, so a stopped consumer never left its group. After a plain restart, the group was still stuck rebalancing with a ghost member 20 s later, with no events processed. With the handler it is stable, with 1 member, within 2 s. Every deploy would have caused that pause.

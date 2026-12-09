@@ -28,3 +28,19 @@ select = ["E", "F", "I", "B", "UP", "S"]
 [tool.ruff.lint.per-file-ignores]
 # Tests use assert, fake secrets and plain random numbers by design.
 "tests/*" = ["S101", "S105", "S106", "S107", "S311"]
+
+[tool.coverage.run]
+# What counts as "our code" for coverage (Bit 14). Tests, tools and generated
+# migrations are excluded; CI fails if coverage of the rest drops below 90%.
+source = ["."]
+omit = [
+    ".venv/*",
+    "tests/*",
+    "loadtest/*",
+    "deploy/*",
+    "*/migrations/*",
+    "manage.py",
+    "config/asgi.py",
+    "config/wsgi.py",
+    "config/gunicorn.conf.py",
+]

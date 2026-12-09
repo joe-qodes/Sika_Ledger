@@ -315,3 +315,8 @@ def test_two_senders_never_send_the_same_delivery(merchant, receiver):
     assert sum(results) == 6
     ids = [r["headers"]["sika-event-id"] for r in received(receiver)]
     assert len(ids) == len(set(ids)) == 6
+
+
+def test_a_host_that_does_not_resolve_is_refused(strict):
+    with pytest.raises(UnsafeWebhookUrl, match="cannot resolve"):
+        check_webhook_url("https://no-such-host.invalid/hook")  # .invalid never resolves (RFC 2606)

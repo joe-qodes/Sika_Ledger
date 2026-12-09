@@ -1,0 +1,19 @@
+Load running; killing services:
+  t= 6s  killed api
+  t= 9s  restarted api
+  t=12s  killed payouts
+  t=16s  restarted payouts
+  t=18s  killed relay
+  t=21s  restarted relay
+  t=24s  killed stack-db
+  t=28s  restarted stack-db
+Load finished: 776 internal + 40 payouts acknowledged.
+Waiting for the recovery job to finish everything...
+  unfinished after 74s: 0
+  PASS  NFR-5: every transfer reached a final state
+  PASS  every acknowledged transfer exists (816 checked)
+  PASS  no transfer acknowledged as completed was lost
+  PASS  NFR-2: 40 payouts for 40 requests
+  PASS  provider received 40000 = our 40 accepted payouts (40000)
+  PASS  verify_ledger: all invariants hold
+  PASS  reconciliation with the provider: no critical breaks

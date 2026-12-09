@@ -195,3 +195,11 @@ def test_post_entry_refuses_to_run_inside_another_transaction(accounts):
         cash_in("wallet:ama", 10_000)
 
     assert JournalEntry.objects.count() == 0
+
+
+@pytest.mark.django_db(transaction=True)  # really outside any transaction, as in production
+def test_record_entry_refuses_to_run_outside_a_transaction(accounts):
+    from ledger.services import record_entry
+
+    with pytest.raises(RuntimeError, match="inside transaction.atomic"):
+        record_entry("no transaction", [Line("wallet:ama", -1), Line("wallet:kofi", 1)])

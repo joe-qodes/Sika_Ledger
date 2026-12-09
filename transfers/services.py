@@ -12,8 +12,12 @@ Lock order, always: the transfer row first, then account rows (inside
 record_entry, in id order). The same order everywhere prevents deadlocks.
 """
 
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Sum
+from django.utils import timezone
 
 from ledger.models import Account, AccountKind
 from ledger.services import (
@@ -24,6 +28,7 @@ from ledger.services import (
     record_entry,
 )
 from messaging.outbox import publish_event
+from security.audit import record as audit
 
 from .models import Transfer, TransferEvent, TransferState
 
@@ -37,6 +42,14 @@ SUSPENSE_SHARDS = 16
 
 class InvalidTransition(Exception):
     """The requested step isn't possible from the transfer's current state."""
+
+
+class VelocityLimitExceeded(Exception):
+    """The source wallet has sent too much, or too often, recently (FR-11, ADR-0017)."""
+
+    def __init__(self, rule: str):
+        super().__init__(rule)
+        self.rule = rule
 
 
 def suspense_code_for(transfer) -> str:
@@ -127,13 +140,54 @@ def reserve(transfer_id) -> Transfer:
                         Line(suspense.code, transfer.amount),
                     ],
                 )
+                # AFTER record_entry, on purpose: it has locked the source wallet's row,
+                # so a simultaneous transfer from the same wallet waits here until we
+                # commit, then counts this one too. Checking first would be a race.
+                _check_velocity(transfer)
         except InsufficientFunds:
             _move(transfer, TransferState.FAILED, reason="insufficient_funds")
+            return transfer
+        except VelocityLimitExceeded as error:
+            _move(transfer, TransferState.FAILED, reason="velocity_limit")
+            audit(
+                "transfer.velocity_blocked",
+                actor="ledger",
+                target=transfer.source.code,
+                details={
+                    "rule": error.rule,
+                    "transfer": str(transfer.id),
+                    "amount": transfer.amount,
+                },
+            )
             return transfer
 
         transfer.reserve_entry = entry
         _move(transfer, TransferState.RESERVED)
         return transfer
+
+
+def _check_velocity(transfer) -> None:
+    """Velocity rules: limit how much and how often a customer wallet can send.
+
+    They cap the damage from a stolen phone or API key: even with the PIN, a
+    thief can't empty a wallet in one burst. Only customer wallets are limited.
+    Reversed and failed transfers don't count: no money left.
+    """
+    if transfer.source.kind != AccountKind.CUSTOMER_WALLET:
+        return
+    limits = settings.VELOCITY_LIMITS
+    now = timezone.now()
+    recent = Transfer.objects.filter(
+        source=transfer.source,
+        state__in=[TransferState.RESERVED, TransferState.COMPLETED],
+        created_at__gte=now - timedelta(hours=24),
+    ).exclude(pk=transfer.pk)
+
+    sent_today = recent.aggregate(total=Sum("amount"))["total"] or 0
+    if sent_today + transfer.amount > limits["daily_amount"]:
+        raise VelocityLimitExceeded("daily_amount")
+    if recent.filter(created_at__gte=now - timedelta(hours=1)).count() + 1 > limits["hourly_count"]:
+        raise VelocityLimitExceeded("hourly_count")
 
 
 def complete(transfer_id) -> Transfer:

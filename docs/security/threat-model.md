@@ -1,6 +1,6 @@
 # Sika Ledger threat model
 
-- **Last reviewed:** 2026-12-09 (Bit 13: containers and metrics added)
+- **Last reviewed:** 2026-12-09 (Bit 14: velocity rules added; final review)
 - **Method:** STRIDE per component, then a ranked list of residual risks.
 
 A threat model answers four questions:
@@ -53,6 +53,7 @@ STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**
 | **R**epudiation | "I never sent that transfer" | Every transfer records `created_by`; idempotency records keep the request fingerprint | `api/idempotency.py` |
 | **I**nfo disclosure | Reading other clients' transfers | Lookups scoped to `created_by`; 404, not 403 | `test_client_cannot_see_another_clients_transfer` |
 | **D**oS | A client in a retry loop, or a stolen key draining a wallet | Per-client rate limits (60 transfers/min, 600 requests/min), 429 with `Retry-After` | `test_too_many_transfers_get_429_with_retry_after` |
+| **T**ampering / fraud | A stolen phone, PIN or client key used to empty a wallet quickly | **Velocity rules** per wallet (GHS 20,000 per 24 h, 30 transfers per hour), checked under the wallet's row lock; blocks are audited | `test_velocity.py` (Bit 14) |
 | **E**levation | Moving money from someone else's wallet | ⚠ **Not mitigated:** any client may name any source account. See R1 | — |
 
 ### Ledger and database

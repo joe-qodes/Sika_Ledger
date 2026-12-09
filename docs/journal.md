@@ -632,3 +632,50 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 14: The final review (2026-12-09)
+
+**Built:**
+- **Requirements audit:** every FR/NFR marked met or not met, with evidence.
+- **Velocity rules (FR-11):** per customer wallet, checked under the wallet's row lock, audited when they block; an index on `(source, created_at)`.
+- **Property-based test (NFR-1):** Hypothesis + a model of the ledger, with boundary-seeking amounts.
+- **Chaos experiment (NFR-5):** `loadtest/chaos.py` kills 4 services under load and checks 7 claims.
+- **Coverage enforced in CI (≥ 90%).** New tests for the commands (Kafka ones against Redpanda), 2 recovery paths and 5 smaller gaps.
+- **Operational fixes:** consumer-group prefix per environment; clean exit on SIGTERM.
+- **Documents:** case study, architecture, final notes, ADR-0017, ADR-0015 amendments, an updated threat model, a README with an at-a-glance table and the real bit history.
+- **Tests:** 280 (+22). Coverage 92.4%.
+
+**Why:** to check the finished system against its own promises, close gaps honestly, and present it.
+
+**Evidence:**
+- **Velocity:** exactly 3 of 10 simultaneous transfers pass a limit of 3. **Experiment:** checking before the lock let through 7, 10 and 7.
+- **Property test:** passed 60 random scenarios. **Experiment:** a planted off-by-one was **missed** by uniform amounts, then found and shrunk to one operation once amounts targeted the balance ± 2.
+- **Chaos:** 776 internal transfers + 40 payouts acknowledged; 0 unfinished after 74 s; 0 acknowledged transfers lost; 40 payouts for 40 requests; provider total = ours; invariants and reconciliation clean. The recovery job sent 16 orphaned payouts; 5 workers crashed and restarted when the database died.
+- **SIGTERM:** before the fix, a restarted consumer group was still `PreparingRebalance` with 2 members 20 s later. After it, `Stable` with 1 member within 2 s.
+- **Review:** no secrets in the git history; 0 broken document links; `pip-audit` clean on dev dependencies too.
+
+**Problems hit:**
+- **The requirements audit found** FR-11 half-built, no property tests, NFR-5 never demonstrated, NFR-3/4 unrecorded, and INV-7 missing from the Bit 0 table.
+- **The Bit 6 trigger refused my test's backdating** of a transfer. The test now moves the clock instead.
+- **The first property test missed a planted bug.** Its generators had to aim at boundaries.
+- **Coverage showed** two untested internal-recovery paths, and every command at 0%.
+- **A flaky command test** revealed two production bugs: consumer groups shared between environments, and SIGTERM skipping `consumer.close()`.
+- **Two experiment figures in my case study draft were wrong** (Bits 4 and 8). Corrected against this journal.
+- **The README claimed "Python 3.13+",** which was never tested. It now says 3.15.
+- **Not done:** OpenAPI documentation (planned for this bit in Bit 0).
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-14-final-review.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Looking back on the whole project:**
+-

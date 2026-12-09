@@ -383,3 +383,45 @@ def test_payout_notification_names_the_real_recipient(volta, ama_has_100):
     assert list(Notification.objects.values_list("account_code", "text")) == [
         ("wallet:ama", f"You sent GHS 30.00 to {KOFI} (volta-wallet). Ref {str(transfer.id)[:8]}.")
     ]
+
+
+# --- Recovery of INTERNAL transfers (found untested by the Bit 14 coverage review) -------
+
+
+@pytest.mark.django_db
+def test_recovery_finishes_an_internal_transfer_that_was_never_reserved(ama_has_100):
+    from tests.helpers import new_transfer
+
+    transfer = new_transfer()  # the process crashed right after creating it
+
+    done = recover(now=timezone.now() + timedelta(hours=1), stale_after=timedelta(0))
+
+    assert done["resumed_initiated"] == 1
+    assert Transfer.objects.get(pk=transfer.pk).state == "completed"
+    assert balance("wallet:kofi") == 3_000
+
+
+@pytest.mark.django_db
+def test_recovery_completes_an_internal_transfer_left_reserved(ama_has_100):
+    from tests.helpers import new_transfer
+    from transfers.services import reserve
+
+    transfer = new_transfer()
+    reserve(transfer.id)  # crashed between reserve and complete
+
+    done = recover(now=timezone.now() + timedelta(hours=1), stale_after=timedelta(0))
+
+    assert done["completed_internal"] == 1
+    assert Transfer.objects.get(pk=transfer.pk).state == "completed"
+    assert suspense_balance() == 0
+    assert find_suspense_mismatch() is None
+
+
+@pytest.mark.django_db
+def test_recovery_leaves_recent_transfers_to_the_normal_path(ama_has_100):
+    from tests.helpers import new_transfer
+
+    transfer = new_transfer()
+
+    assert recover() == Counter()  # younger than 30 s: someone may still be working on it
+    assert Transfer.objects.get(pk=transfer.pk).state == "initiated"
