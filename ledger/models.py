@@ -34,10 +34,19 @@ class Account(models.Model):
     name = models.CharField(max_length=200)
     kind = models.CharField(max_length=32, choices=AccountKind.choices)
     currency = models.CharField(max_length=3, default="GHS", help_text="ISO 4217 code.")
+    # Cached sum of this account's postings, in pesewas (Bit 4, ADR-0006).
+    # Maintained only by a database trigger when postings are inserted;
+    # any other attempt to change it is refused by PostgreSQL.
+    balance = models.BigIntegerField(default=0, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
+            # INV-3, enforced by the database: a customer wallet is never negative.
+            models.CheckConstraint(
+                condition=~Q(kind=AccountKind.CUSTOMER_WALLET) | Q(balance__gte=0),
+                name="wallet_balance_non_negative",
+            ),
             # The database rejects unknown kinds even if code bypasses Django's validation.
             models.CheckConstraint(
                 condition=Q(kind__in=AccountKind.values),
@@ -48,6 +57,18 @@ class Account(models.Model):
                 name="account_currency_iso4217_format",
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        # Django's save() normally writes every column. For an existing account
+        # that would write back a possibly stale in-memory balance, which the
+        # database refuses. So updates write every field except the balance.
+        if not self._state.adding and kwargs.get("update_fields") is None:
+            kwargs["update_fields"] = [
+                f.name
+                for f in self._meta.concrete_fields
+                if not f.primary_key and f.name != "balance"
+            ]
+        super().save(*args, **kwargs)
 
     @property
     def may_go_negative(self) -> bool:

@@ -6,11 +6,13 @@ Keeping a single entry point means the rules are checked in one place.
 Checks happen in two layers (ADR-0004):
 - here, in Python, to give clear, specific errors that the API can turn into
   helpful responses (Bit 5);
-- in PostgreSQL (migration 0002), as a backstop that no code can bypass.
+- in PostgreSQL (migrations 0002 and 0003), as a backstop that no code can bypass.
 
-KNOWN LIMITATION (fixed in Bit 4): the overdraft check reads a balance and
-then writes postings. Two transfers from the same wallet running at the same
-time can both read the old balance, both pass, and together overdraw it.
+Concurrency (Bit 4, ADR-0006): post_entry locks the rows of every account it
+touches (SELECT ... FOR UPDATE) before checking balances, and holds the locks
+until COMMIT. A second request for the same wallet waits, then sees the new
+balance. Rows are locked in id order so two requests can never each hold a
+lock the other needs (a deadlock).
 """
 
 from collections import defaultdict
@@ -18,7 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import F, Sum
 from django.db.models.functions import Coalesce
 
 from .models import Account, JournalEntry, Posting
@@ -80,17 +82,19 @@ def post_entry(description: str, lines: Sequence[Line]) -> JournalEntry:
     # called inside someone else's transaction, "returned successfully" would
     # not yet mean "committed", and the caller's later failure could undo it.
     with transaction.atomic(durable=True):
-        accounts = _load_accounts(lines)
+        accounts = _lock_accounts(lines)
         _check_single_currency(accounts)
         net_change = _net_change_per_account(lines)
         _check_wallets_stay_non_negative(accounts, net_change)
 
         entry = JournalEntry.objects.create(description=description)
+        # One INSERT statement for all postings; the database trigger then adds
+        # their net amounts to the cached balances (migration 0003).
         Posting.objects.bulk_create(
             Posting(entry=entry, account=accounts[line.account_code], amount=line.amount)
             for line in lines
         )
-    # COMMIT has happened here; PostgreSQL's deferred balance check ran just before it.
+    # COMMIT has happened here: the deferred balance check ran, and the row locks are released.
     return entry
 
 
@@ -111,9 +115,16 @@ def _validate_shape(lines: Sequence[Line]) -> None:
         raise InvalidEntry(f"entry is unbalanced: lines sum to {total} pesewas, not 0")
 
 
-def _load_accounts(lines: Sequence[Line]) -> dict[str, Account]:
+def _lock_accounts(lines: Sequence[Line]) -> dict[str, Account]:
+    """Load and lock every account in the entry, in id order, with one query.
+
+    SELECT ... FOR UPDATE ORDER BY id: PostgreSQL locks the rows one by one in
+    id order. Another request that needs any of them waits until we commit.
+    The balances read here are therefore current, and stay current until then.
+    """
     codes = {line.account_code for line in lines}
-    accounts = {a.code: a for a in Account.objects.filter(code__in=codes)}  # one query
+    locked = Account.objects.select_for_update().filter(code__in=codes).order_by("id")
+    accounts = {a.code: a for a in locked}
     missing = sorted(codes - accounts.keys())
     if missing:
         raise UnknownAccount(f"unknown account(s): {', '.join(missing)}")
@@ -141,17 +152,40 @@ def _check_wallets_stay_non_negative(
         account = accounts[code]
         if change >= 0 or account.may_go_negative:
             continue
-        balance = get_balance(account)  # see KNOWN LIMITATION at the top of this file
-        if balance + change < 0:
-            raise InsufficientFunds(code, balance, change)
+        # account.balance was read under a row lock, so no one else can change it now.
+        if account.balance + change < 0:
+            raise InsufficientFunds(code, account.balance, change)
 
 
 # --- Reading ----------------------------------------------------------------
 
 
 def get_balance(account: Account) -> int:
-    """An account's balance in pesewas: the sum of all its postings (ADR-0001)."""
+    """An account's current balance in pesewas, read fresh from the database.
+
+    Uses the cached balance column (one row read), not the account object's
+    in-memory value, which may be out of date.
+    """
+    return Account.objects.values_list("balance", flat=True).get(pk=account.pk)
+
+
+def compute_balance_from_postings(account: Account) -> int:
+    """The balance recomputed from scratch: the sum of all postings (ADR-0001)."""
     return account.postings.aggregate(total=Coalesce(Sum("amount"), 0))["total"]
+
+
+def find_balance_mismatches() -> list[tuple[str, int, int]]:
+    """Accounts whose cached balance differs from the sum of their postings.
+
+    Should always return []. Returns (code, cached, computed) for any account
+    that disagrees; a non-empty result means a bug, to be investigated at once.
+    """
+    rows = (
+        Account.objects.annotate(computed=Coalesce(Sum("postings__amount"), 0))
+        .exclude(balance=F("computed"))
+        .values_list("code", "balance", "computed")
+    )
+    return list(rows)
 
 
 def get_history(account: Account):

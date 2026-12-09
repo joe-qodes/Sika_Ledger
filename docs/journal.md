@@ -128,3 +128,49 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 4: Concurrency, locks and cached balances (2026-12-09)
+
+**Built:**
+- **Reproduction tests first:** `tests/test_concurrency.py` holds two tests that run 10 real threads. One races 10 transfers against a single wallet; the other sends transfers both ways between two wallets at once (the deadlock check).
+- **Migration 0003:**
+  - a cached `Account.balance` column, backfilled from existing postings;
+  - a statement-level trigger that applies each INSERT's net change per account;
+  - a protection trigger, using `pg_trigger_depth()`, that refuses any other balance change;
+  - a CHECK constraint so customer wallets are never negative (INV-3 is now enforced in the database).
+- **`post_entry` locking:** it now locks all accounts with `SELECT … FOR UPDATE ORDER BY id` before checking balances.
+- **New read functions:** `get_balance()` reads the cached column; `compute_balance_from_postings()` recomputes from scratch; `find_balance_mismatches()` is the drift detector.
+- **`Account.save()`:** never writes the balance column on updates.
+- **Tests:** 8 new tests, 62 in total, all passing.
+- **Decision:** ADR-0006.
+
+**Why:** the Bit 3 overdraft check was a check-then-act race.
+
+**Evidence (before and after):**
+
+| Run | Result |
+|---|---|
+| Bit 3 code | 10 of 10 GHS 30 transfers succeeded from GHS 100. Ama ended at **−GHS 200** |
+| Without `select_for_update()` | 3 ok, 1 refused cleanly, 6 stopped by the database constraint (raw `IntegrityError`). Money safe, errors unfriendly |
+| Locking in line order instead of id order | `deadlock detected` |
+| Final code | 62 passed |
+
+**Problems hit:** three Bit 2 tests failed after the change. They debited Ama's *empty* wallet, which the new constraint correctly refuses. I changed them to debit a settlement account, so each still tests its original rule. The failure was the new rule doing its job.
+
+**Known costs:** hot accounts (settlement accounts, busy merchants) now serialise requests, to be measured in Bit 13. And no slow work (network calls) may happen inside `post_entry`.
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-04-concurrency.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-

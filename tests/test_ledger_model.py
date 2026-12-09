@@ -19,6 +19,7 @@ from django.db import DataError, IntegrityError, transaction
 from django.db.models import ProtectedError
 
 from ledger.models import Account, AccountKind, JournalEntry, Posting
+from ledger.services import find_balance_mismatches
 
 
 def write_entry(description, lines):
@@ -153,8 +154,8 @@ def test_account_name_can_change_but_currency_and_kind_cannot(accounts):
 @pytest.mark.django_db(transaction=True)
 def test_balanced_entry_commits(accounts):
     entry = write_entry(
-        "Ama pays Kofi 30, plus 1 fee",
-        [(accounts["ama"], -3_100), (accounts["kofi"], 3_000), (accounts["fees"], 100)],
+        "Agent pays Kofi 30, plus 1 fee",
+        [(accounts["agents"], -3_100), (accounts["kofi"], 3_000), (accounts["fees"], 100)],
     )
     assert entry.postings.count() == 3
 
@@ -162,7 +163,9 @@ def test_balanced_entry_commits(accounts):
 @pytest.mark.django_db(transaction=True)
 def test_unbalanced_entry_is_rolled_back_completely(accounts):
     with pytest.raises(IntegrityError, match="unbalanced: postings sum to 500"):
-        write_entry("bug: credit too big", [(accounts["ama"], -2_000), (accounts["kofi"], 2_500)])
+        write_entry(
+            "bug: credit too big", [(accounts["agents"], -2_000), (accounts["kofi"], 2_500)]
+        )
 
     # Atomicity: neither the entry nor any of its postings was saved.
     assert JournalEntry.objects.count() == 0
@@ -183,11 +186,11 @@ def test_entry_with_no_postings_is_rejected(accounts):
 
 @pytest.mark.django_db(transaction=True)
 def test_entry_cannot_mix_currencies(accounts):
-    usd_wallet = Account.objects.create(
-        code="wallet:ama-usd", name="Ama USD", kind=AccountKind.CUSTOMER_WALLET, currency="USD"
+    usd_bank = Account.objects.create(
+        code="settlement:usd-bank", name="USD bank", kind=AccountKind.SETTLEMENT, currency="USD"
     )
     with pytest.raises(IntegrityError, match="mixes 2 currencies"):
-        write_entry("bad FX", [(usd_wallet, -1_000), (accounts["kofi"], 1_000)])
+        write_entry("bad FX", [(usd_bank, -1_000), (accounts["kofi"], 1_000)])
 
 
 @pytest.mark.django_db(transaction=True)
@@ -198,3 +201,65 @@ def test_one_bad_entry_does_not_affect_earlier_good_ones(accounts):
 
     assert JournalEntry.objects.count() == 1
     assert Posting.objects.count() == 2
+
+
+# --- Cached balances (Bit 4, migration 0003) --------------------------------
+
+
+@pytest.mark.django_db
+def test_cached_balance_follows_postings(accounts):
+    write_entry("cash in", [(accounts["agents"], -10_000), (accounts["ama"], 10_000)])
+
+    for account in accounts.values():
+        account.refresh_from_db()
+    assert accounts["ama"].balance == 10_000
+    assert accounts["agents"].balance == -10_000
+    assert find_balance_mismatches() == []
+
+
+@pytest.mark.django_db
+def test_wallet_overdraft_is_refused_by_the_database_itself(accounts):
+    # Raw ORM writes skip the posting service entirely; the CHECK constraint
+    # on the cached balance still refuses to take a wallet below zero (INV-3).
+    with pytest.raises(IntegrityError, match="wallet_balance_non_negative"):
+        write_entry("overdraft", [(accounts["ama"], -1), (accounts["kofi"], 1)])
+
+
+@pytest.mark.django_db
+def test_postings_in_one_statement_are_applied_as_a_net_change(accounts):
+    # -500 then +500 on an empty wallet: row by row it would dip to -500, but
+    # the trigger applies one INSERT statement's postings together, as net 0.
+    with transaction.atomic():
+        entry = JournalEntry.objects.create(description="net zero for Ama")
+        Posting.objects.bulk_create(
+            [
+                Posting(entry=entry, account=accounts["ama"], amount=-500),
+                Posting(entry=entry, account=accounts["ama"], amount=500),
+            ]
+        )
+    accounts["ama"].refresh_from_db()
+    assert accounts["ama"].balance == 0
+
+
+@pytest.mark.django_db
+def test_balance_cannot_be_set_directly(accounts):
+    with pytest.raises(IntegrityError, match="only change through postings"):
+        Account.objects.filter(pk=accounts["ama"].pk).update(balance=1_000_000)
+
+
+@pytest.mark.django_db
+def test_new_account_must_start_at_zero():
+    with pytest.raises(IntegrityError, match="must start with balance 0"), transaction.atomic():
+        Account.objects.create(code="x", name="x", kind=AccountKind.SETTLEMENT, balance=500)
+
+
+@pytest.mark.django_db
+def test_saving_an_account_with_a_stale_balance_does_not_overwrite_it(accounts):
+    ama = accounts["ama"]  # in memory: balance 0
+    write_entry("cash in", [(accounts["agents"], -10_000), (ama, 10_000)])  # database: 10_000
+
+    ama.name = "Ama M."
+    ama.save()  # Account.save() leaves the balance column out of the UPDATE
+
+    ama.refresh_from_db()
+    assert (ama.name, ama.balance) == ("Ama M.", 10_000)
