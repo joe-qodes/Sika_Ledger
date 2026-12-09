@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 15 (customer web app); the original 14 bits are complete. Learning and portfolio project; all providers are simulated, and it imitates no real company.
+> **Status:** Bit 16 (operations dashboard); the original 14 bits are complete. Learning and portfolio project; all providers are simulated, and it imitates no real company.
 
 **Start here:** [the case study](docs/case-study.md) (the story and the evidence, 5 minutes) · [architecture](docs/architecture.md) · [requirements, each marked met or not](docs/requirements.md)
 
@@ -43,7 +43,22 @@ Sika Wallet is a simple web app for customers: sign in with a phone number and p
 .venv\Scripts\python manage.py runserver                                  # open http://127.0.0.1:8000/
 ```
 
-Customers can only ever move money out of their own wallet. See [ADR-0018](docs/adr/0018-customer-web-app.md) for how sign-in, double clicks and edited forms are handled. Staff use `/admin/`.
+Customers can only ever move money out of their own wallet. See [ADR-0018](docs/adr/0018-customer-web-app.md) for how sign-in, double clicks and edited forms are handled.
+
+## The operations dashboard
+
+Staff open `http://127.0.0.1:8000/ops/` and sign in with their staff account. It has five pages:
+- **Overview:** are the ledger invariants holding? How much money is in flight? How far behind is the event relay?
+- **Needs attention:** payouts in review, stuck transfers, reconciliation breaks and failed webhooks.
+- **Search:** by transfer ID, request ID, phone number or account code.
+- **Transfer story:** everything that happened to one transfer.
+- **Audit log:** the latest events, with a button that verifies the hash chain.
+
+```powershell
+.venv\Scripts\python manage.py createsuperuser   # a superuser can do everything
+```
+
+Any staff user can **look**. To let someone **act** (ask a provider again about an unknown payout, or retry a failed webhook), give them the permission *"Can take actions in the operations dashboard"* in `/admin/` → Users. Every action, search and transfer view is recorded in the audit log. See [ADR-0019](docs/adr/0019-operations-dashboard.md).
 
 ## Using the API
 
@@ -185,6 +200,7 @@ The project was built in small **bits**. Each bit introduced one concept, with c
 | 13 | Deploy, observe, load | Containers, metrics, logs, request IDs; a hot-row bottleneck found and fixed |
 | 14 | Final review | Requirements audit, velocity rules, property and chaos tests, write-up |
 | 15 | Customer web app | Wallet ownership, sessions, CSRF, sign-in throttling, form-token idempotency |
+| 16 | Operations dashboard | Least privilege, safe and audited actions, one source of numbers |
 
 **Planned but not built:** an OpenAPI (Swagger) description of the API. The endpoints are documented in this README instead.
 

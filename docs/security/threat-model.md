@@ -88,6 +88,17 @@ STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**
 | Session theft / a shared phone left signed in | 15-minute idle timeout; secure, HTTP-only cookies in production; clickjacking blocked (`X-Frame-Options: DENY`) | `test_sessions_expire_after_15_idle_minutes` |
 | **D**oS: locking a victim out by failing their sign-ins | ⚠ Accepted: 15-minute lockout. See R10 | — |
 
+### Operations dashboard (Bit 16)
+
+| Threat | Mitigation | Evidence |
+|---|---|---|
+| **E**levation: customers or strangers reaching `/ops/` | `staff_member_required` on every page; customers are never staff | `test_signed_out_visitors_are_sent_to_the_staff_sign_in`, `test_customers_are_not_staff` |
+| **E**levation: a viewer taking actions by POSTing to the URL | The `operations.act` permission is checked in the view, not only by hiding the button | `test_a_viewer_sees_but_cannot_act`, `test_a_viewer_cannot_retry_webhooks` (both fail without the check) |
+| **T**ampering: an action that moves money on a person's guess | Only two actions, both safe to repeat: re-ask the provider (its answer decides), and retry a webhook once (attempts kept) | `test_an_operator_asks_the_provider_and_its_answer_decides`, `test_an_operator_retries_a_failed_webhook_once` |
+| **T**ampering: cross-site request forgery against staff | Actions are POST + CSRF; GET gets `405` | `test_actions_need_the_csrf_token`, `test_actions_need_a_post` |
+| **R**epudiation / insider snooping on customers | Actions audited with before/after; searches and transfer views audited too | `test_searches_and_views_are_audited_but_opening_the_page_is_not` |
+| **S**poofing: guessing a staff password | ⚠ Django admin sign-in only, without lockout or MFA. See R7 | — |
+
 ### Webhooks (us → client URLs)
 
 | Threat | Mitigation | Evidence |
@@ -121,7 +132,7 @@ STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**
 | R4 | Settlement reports aren't authenticated. | A forged report could hide breaks. | Fetch over mutual TLS / SFTP with pinned host keys, or require signed reports. |
 | R5 | The tail of the audit log can be truncated without detection. | The chain proves the middle is intact, not that nothing came after the last event. | Periodically publish the head hash outside the database (anchoring). |
 | R6 | DNS check/use gap in webhook delivery. | A fast-rebinding DNS name could slip through. | Send webhooks through an egress proxy that enforces the address rules. |
-| R7 | Admin site protected only by Django passwords. | An admin can see personal data. | 2FA, IP allow-list, or SSO for `/admin` in deployment. |
+| R7 | The admin site and the operations dashboard (`/ops/`, Bit 16) are protected only by Django passwords, without lockout or MFA. | A guessed or phished staff password reveals every customer's transactions; an operator's also allows the two (safe, audited) actions. | SSO with MFA for staff, and `/admin/` and `/ops/` behind a VPN or IP allow-list in deployment. |
 | R9 | `/health/` and `/metrics` accept plain HTTP (Bit 13), and the metrics token travels unencrypted on the internal network. | Anyone who can listen on that network can read the token, then volumes and error rates. | Keep these ports off the internet (only the TLS proxy is public); use mTLS or a network policy between Prometheus and the API. |
 | R10 | Anyone can lock a customer out for 15 minutes by failing sign-ins on their phone number (Bit 15). | A nuisance, not theft, but it denies access to money. | Device recognition or a one-time code to unlock, instead of a plain lockout. |
 | R8 | No encryption of personal data columns (names, phone numbers). | A backup leak exposes customers. | Encrypt or tokenise personal-data columns where queries allow. |

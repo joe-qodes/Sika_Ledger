@@ -8,9 +8,11 @@ This is the starting point for a new engineer. It explains what each part does, 
 flowchart LR
     Client[Client app] -- "HTTPS + API key\nIdempotency-Key" --> API
     Browser[Customer's browser] -- "HTTPS + session\nform token" --> Web
+    Staff[Staff browser] -- "HTTPS + staff session" --> Ops
     subgraph Sika Ledger
         API[API<br/>Django + DRF<br/>gunicorn] --> DB[(PostgreSQL<br/>ledger, transfers,<br/>outbox, audit)]
         Web[Web app /app/<br/>same process] --> DB
+        Ops[Operations dashboard /ops/<br/>same process] --> DB
         Relay[relay_outbox] -- polls outbox --> DB
         Relay -- publishes --> K[[Redpanda<br/>transfer-events]]
         K --> Pay[consume_payouts]
@@ -46,8 +48,9 @@ flowchart LR
 | Reconciliation | `reconciliation/` | Compare our ledger with providers' settlement reports | [0012](adr/0012-reconciliation-by-reference.md) |
 | Webhooks | `webhooks/` | Signed, retried deliveries to client URLs; SSRF guard | [0013](adr/0013-signed-webhooks.md) |
 | Security | `security/` | Encrypted secrets, rate limits, hash-chained audit log | [0014](adr/0014-security-hardening.md) |
-| Observability | `observability/` | Metrics, JSON logs, request IDs | [0015](adr/0015-containers-and-observability.md) |
+| Observability | `observability/` | Metrics (one shared `snapshot()`), JSON logs, request IDs | [0015](adr/0015-containers-and-observability.md) |
 | Customer web app | `customers/` | Sign-in, wallet ownership, send and cash out through the same services as the API | [0018](adr/0018-customer-web-app.md) |
+| Operations dashboard | `operations/` | Staff view of health, what needs a person, search and each transfer's story; two audited actions | [0019](adr/0019-operations-dashboard.md) |
 
 ## 3. The life of a payout
 

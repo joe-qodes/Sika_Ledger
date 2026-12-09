@@ -723,3 +723,44 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+## Bit 16: The operations dashboard (2026-12-09)
+
+**Built:**
+- **The `operations` app** at `/ops/` for staff: overview, needs attention, search, transfer story and audit log.
+- **Two roles:** viewers (`is_staff`) and operators (with the new `operations.act` permission).
+- **Two audited actions:** ask a provider again about an UNKNOWN / needs-review payout, and retry a failed webhook delivery once.
+- **`observability/snapshot.py`:** one function for the system's numbers, now used by both `/metrics` and the overview.
+- **Fixed:** the money filter showed negative amounts wrongly (`divmod` rounds down).
+- **Tests:** 24 in `test_operations.py` (342 in total). Coverage 92.6%.
+- **Decision:** ADR-0019. The threat model (new section; R7 widened to `/ops/`), requirements (FR-14), README and architecture are updated.
+
+**Why:** some situations wait for a person by design (payouts in review, reconciliation breaks, failed webhooks), and support needs to trace a customer's complaint without database access.
+
+**Evidence:**
+- **Access:** signed-out visitors and customers are sent to the staff sign-in; a viewer gets `403` on actions; a GET on an action gets `405`; a POST without CSRF gets `403`.
+- **Actions:** an operator's check turned a needs-review payout into accepted, and the transfer completed (not refunded). It was audited with before/after. A webhook retry kept `attempts = 8`.
+- **Search:** finds transfers by transfer ID, request ID, account code and a customer's phone (typed with spaces). Searches and views are audited; opening the page is not.
+- **Experiment 1:** without the permission check, a viewer could act: 2 tests failed.
+- **Experiment 2:** with a retry that resets attempts, the "one retry" test failed (`0 == 8`). Code restored after both.
+- **The live stack:** a staff sign-in reached the overview (invariants "Hold", view only), and search found 50 transfers for `wallet:load-001`.
+
+**Problems hit:**
+- **An included template lost the `sika` filters.** `{% include %}` doesn't inherit `{% load %}`.
+- **`divmod(-1250, 100)` is `(-13, 50)`,** so a GHS 12.50 debit would have shown as "GHS -13.50".
+- **A manual sign-in landed on `/app/` instead of `/ops/`.** Git Bash had rewritten `next=/ops/` into a Windows path, and Django's open-redirect guard rejected it. The app was right; the shell wasn't.
+- **A settings probe failed because I guessed the dev database password.** I ran the same probe inside the stack container instead, rather than reading `.env`.
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-16-operations-dashboard.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-

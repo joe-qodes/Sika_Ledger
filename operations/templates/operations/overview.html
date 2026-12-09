@@ -1,0 +1,55 @@
+{% extends "operations/base.html" %}{% load sika %}
+{% block head %}<meta http-equiv="refresh" content="15">{% endblock %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<h1>Overview <small class="muted">refreshes every 15 s</small></h1>
+
+{% if now.attention_count %}
+  <a class="banner warn" href="{% url 'operations:attention' %}">{{ now.attention_count }} item{{ now.attention_count|pluralize }} need{{ now.attention_count|pluralize:"s," }} a person →</a>
+{% else %}
+  <p class="banner ok">Nothing needs a person right now.</p>
+{% endif %}
+
+<section class="tiles">
+  <div class="tile {% if now.ledger_total == 0 and now.suspense_matches %}ok{% else %}bad{% endif %}">
+    <h2>Ledger invariants</h2>
+    <p class="big">{% if now.ledger_total == 0 and now.suspense_matches %}Hold{% else %}BROKEN{% endif %}</p>
+    <p>All balances sum to {{ now.ledger_total|ghs }} (INV-2)</p>
+    <p>Suspense {% if now.suspense_matches %}matches{% else %}does NOT match{% endif %} transfers in flight (INV-7)</p>
+  </div>
+  <div class="tile">
+    <h2>Money in flight</h2>
+    <p class="big">{{ now.suspense_balance|ghs }}</p>
+    <p>{{ now.transfers.reserved }} reserved · {{ now.transfers.initiated }} initiated</p>
+  </div>
+  <div class="tile">
+    <h2>Transfers</h2>
+    <table class="mini">
+      {% for state, count in now.transfers.items %}<tr><td>{{ state }}</td><td class="num">{{ count }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  <div class="tile {% if now.payouts.needs_review %}warn{% endif %}">
+    <h2>Payouts</h2>
+    <table class="mini">
+      {% for status, count in now.payouts.items %}<tr><td>{{ status }}</td><td class="num">{{ count }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  <div class="tile {% if now.outbox_stuck %}bad{% endif %}">
+    <h2>Event relay</h2>
+    <p class="big">{{ now.outbox_lag_seconds|floatformat:1 }} s</p>
+    <p>behind · {{ now.outbox_unpublished }} event{{ now.outbox_unpublished|pluralize }} waiting</p>
+  </div>
+  <div class="tile {% if now.webhooks.failed %}warn{% endif %}">
+    <h2>Webhooks</h2>
+    <table class="mini">
+      {% for status, count in now.webhooks.items %}<tr><td>{{ status }}</td><td class="num">{{ count }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  <div class="tile {% if now.open_breaks %}bad{% endif %}">
+    <h2>Reconciliation</h2>
+    <p class="big">{{ now.open_breaks }}</p>
+    <p>break{{ now.open_breaks|pluralize }} in the latest run per provider</p>
+  </div>
+</section>
+<p class="muted small">The same numbers Prometheus collects (<code>observability/snapshot.py</code>). For history and trends, use Grafana.</p>
+{% endblock %}

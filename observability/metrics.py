@@ -19,9 +19,10 @@ Two kinds:
 
 import os
 
-from django.db import connection
 from prometheus_client import Counter, Histogram
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
+
+from .snapshot import snapshot
 
 HTTP_REQUESTS = Counter(
     "sika_http_requests_total", "HTTP requests handled", ["method", "route", "status"]
@@ -38,36 +39,10 @@ class DatabaseCollector:
     """Computes business metrics with a few cheap queries at scrape time."""
 
     def collect(self):
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT state, count(*) FROM transfers_transfer GROUP BY state")
-            by_state = dict(cursor.fetchall())
-
-            cursor.execute("SELECT status, count(*) FROM providers_payout GROUP BY status")
-            payouts = dict(cursor.fetchall())
-
-            cursor.execute(
-                """SELECT count(*), coalesce(extract(epoch FROM now() - min(created_at)), 0)
-                   FROM messaging_outboxmessage WHERE published_at IS NULL"""
-            )
-            outbox_pending, outbox_age = cursor.fetchone()
-
-            cursor.execute("SELECT status, count(*) FROM webhooks_webhookdelivery GROUP BY status")
-            webhooks = dict(cursor.fetchall())
-
-            # All suspense shards together (Bit 13 sharded the one hot account into 16).
-            cursor.execute(
-                "SELECT coalesce(sum(balance), 0) FROM ledger_account "
-                "WHERE kind = 'suspense' AND code LIKE %s",
-                ["suspense:transfers%"],
-            )
-            suspense = cursor.fetchone()[0]
-
-            cursor.execute(
-                """SELECT coalesce(sum(breaks_found), 0) FROM reconciliation_reconciliationrun r
-                   WHERE id IN (SELECT max(id) FROM reconciliation_reconciliationrun
-                                GROUP BY provider)"""
-            )
-            open_breaks = cursor.fetchone()[0]
+        now = snapshot()  # the same numbers the staff dashboard shows
+        by_state, payouts, webhooks = now["transfers"], now["payouts"], now["webhooks"]
+        outbox_pending, outbox_age = now["outbox_unpublished"], now["outbox_lag_seconds"]
+        suspense, open_breaks = now["suspense_balance"], now["open_breaks"]
 
         # Final states never change again, so their counts only grow: a true counter.
         finished = CounterMetricFamily(

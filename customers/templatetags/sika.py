@@ -21,7 +21,13 @@ REASONS = {
 
 @register.filter
 def ghs(pesewas):
-    return money(int(pesewas), "GHS")
+    """1250 -> 'GHS 12.50'; -1250 -> '-GHS 12.50'.
+
+    The sign is handled here because divmod rounds towards minus infinity:
+    divmod(-1250, 100) is (-13, 50), which would print 'GHS -13.50'.
+    """
+    pesewas = int(pesewas)
+    return ("-" if pesewas < 0 else "") + money(abs(pesewas), "GHS")
 
 
 @register.filter

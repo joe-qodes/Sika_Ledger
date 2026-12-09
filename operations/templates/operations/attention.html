@@ -1,0 +1,61 @@
+{% extends "operations/base.html" %}{% load sika %}
+{% block title %}Needs attention{% endblock %}
+{% block content %}
+<h1>Needs attention</h1>
+
+<section class="panel">
+  <h2>Payouts in review <span class="count">{{ queues.needs_review|length }}</span></h2>
+  <p class="muted">UNKNOWN for 24 hours. Ask the provider again, or contact them. Never guess: a wrong refund loses money (Bit 9).</p>
+  {% if queues.needs_review %}{% include "operations/_payout_rows.html" with items=queues.needs_review %}{% else %}<p class="none">None.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Payouts unknown for over an hour <span class="count">{{ queues.unknown|length }}</span></h2>
+  <p class="muted">The recovery job is still asking. Worth a look if the list grows: the provider may be down.</p>
+  {% if queues.unknown %}{% include "operations/_payout_rows.html" with items=queues.unknown %}{% else %}<p class="none">None.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Transfers unfinished for over 5 minutes <span class="count">{{ queues.stuck|length }}</span></h2>
+  <p class="muted">INV-6: every transfer must finish. Check that the recovery job is running.</p>
+  {% if queues.stuck %}
+  <table>
+    <thead><tr><th>Transfer</th><th>State</th><th>From</th><th class="num">Amount</th><th>Age</th></tr></thead>
+    <tbody>{% for t in queues.stuck %}
+      <tr><td><a class="mono" href="{% url 'operations:transfer' t.id %}">{{ t.id|stringformat:"s"|slice:":8" }}…</a></td>
+      <td>{{ t.state }}</td><td>{{ t.source.code }}</td><td class="num">{{ t.amount|ghs }}</td><td>{{ t.created_at|timesince }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="none">None.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Reconciliation breaks <span class="count">{{ queues.breaks|length }}</span></h2>
+  <p class="muted">Critical differences in the latest run per provider.</p>
+  {% if queues.breaks %}
+  <table>
+    <thead><tr><th>Provider</th><th>Kind</th><th>Reference</th><th class="num">Ours</th><th class="num">Theirs</th><th>Details</th></tr></thead>
+    <tbody>{% for b in queues.breaks %}
+      <tr><td>{{ b.run.provider }}</td><td>{{ b.get_kind_display }}</td><td class="mono">{{ b.reference|default:"—" }}</td>
+      <td class="num">{% if b.our_amount is not None %}{{ b.our_amount|ghs }}{% else %}—{% endif %}</td>
+      <td class="num">{% if b.their_amount is not None %}{{ b.their_amount|ghs }}{% else %}—{% endif %}</td>
+      <td>{{ b.details }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="none">None.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Webhook deliveries that gave up <span class="count">{{ queues.failed_webhooks|length }}</span></h2>
+  {% if queues.failed_webhooks %}
+  <table>
+    <thead><tr><th>Endpoint</th><th>Event</th><th>Attempts</th><th>Last error</th><th></th></tr></thead>
+    <tbody>{% for d in queues.failed_webhooks %}
+      <tr><td>{{ d.endpoint.url }}</td><td>{{ d.event_type }}</td><td class="num">{{ d.attempts }}</td>
+      <td>{% if d.last_status_code %}HTTP {{ d.last_status_code }}{% endif %} {{ d.last_error }}</td>
+      <td>{% if can_act %}<form method="post" action="{% url 'operations:retry_webhook' d.pk %}">{% csrf_token %}<button>Retry once</button></form>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="none">None.</p>{% endif %}
+</section>
+{% endblock %}

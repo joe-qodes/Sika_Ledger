@@ -1,0 +1,13 @@
+{% load sika %}<table>
+  <thead><tr><th>Transfer</th><th>Provider</th><th>Account</th><th class="num">Amount</th><th>Since</th><th>Last answer</th></tr></thead>
+  <tbody>
+  {% for p in items %}
+    <tr>
+      <td><a class="mono" href="{% url 'operations:transfer' p.transfer_id %}">{{ p.transfer_id|stringformat:"s"|slice:":8" }}…</a></td>
+      <td>{{ p.provider }}</td><td>{{ p.account_number }}</td>
+      <td class="num">{{ p.transfer.amount|ghs }}</td>
+      <td>{{ p.created_at|timesince }} ago</td><td>{{ p.last_reason|default:"—" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>

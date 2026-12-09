@@ -33,6 +33,7 @@ Sika Ledger is a small, well-tested version of such a system. It is a learning a
 | FR-11 | Apply velocity (fraud) rules and per-client rate limits | 12, 14 | ✅ Met. Rate limits in Bit 12; velocity rules were **missed until the Bit 14 review** | `test_security.py`, `test_velocity.py` |
 | FR-12 | Send signed (HMAC) webhooks when a transfer completes | 11 | ✅ Met | `test_webhooks.py` |
 | FR-13 | Customers sign in to a web app to see their wallet, send money and cash out, and can only ever act on their own wallet *(added in Bit 15)* | 15 | ✅ Met | `test_customers.py`; ADR-0018 |
+| FR-14 | Staff see system health, what needs a person, and any transfer's full story; operators can re-ask a provider or retry a webhook, with every action audited *(added in Bit 16)* | 16 | ✅ Met | `test_operations.py`; ADR-0019 |
 
 ## Non-functional requirements
 

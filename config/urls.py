@@ -13,5 +13,7 @@ urlpatterns = [
     path("v1/", include("api.urls")),
     # The customer web app (Bit 15). The site's front page goes there too.
     path("app/", include("customers.urls")),
+    # The staff operations dashboard (Bit 16). Staff sign in through /admin/.
+    path("ops/", include("operations.urls")),
     path("", RedirectView.as_view(pattern_name="customers:home", permanent=False)),
 ]

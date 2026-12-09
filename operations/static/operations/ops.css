@@ -1,0 +1,45 @@
+/* Sika Operations: dense, calm, built for a desktop screen. */
+:root { --ink:#1d232b; --muted:#5f6b78; --line:#e3e6ea; --bg:#f6f7f9; --card:#fff;
+        --ok:#1b7f4b; --ok-bg:#ecf8f1; --warn:#9a5b00; --warn-bg:#fff6e5; --bad:#b42318; --bad-bg:#fef3f2;
+        --accent:#8a5a12; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.4; font-size: 15px; }
+main { max-width: 78rem; margin: 0 auto; padding: 1.25rem; }
+.bar { display: flex; gap: 2rem; align-items: center; padding: .7rem 1.25rem; background: #1d232b; color: #fff; }
+.brand { font-weight: 700; } .brand span { color: #f2c46d; }
+nav { display: flex; gap: 1.25rem; flex: 1; }
+nav a { color: #cfd6de; text-decoration: none; } nav a[aria-current] { color: #fff; border-bottom: 2px solid #f2c46d; }
+.who { color: #cfd6de; font-size: .85rem; }
+h1 { font-size: 1.4rem; margin: .25rem 0 1rem; } h2 { font-size: 1rem; margin: 0 0 .5rem; } h3 { font-size: .95rem; margin: 1rem 0 .3rem; }
+.muted { color: var(--muted); } .small { font-size: .8rem; } .none { color: var(--muted); font-style: italic; }
+.mono, code { font-family: ui-monospace, monospace; font-size: .85em; }
+.banner { display: block; padding: .8rem 1rem; border-radius: .5rem; margin-bottom: 1rem; font-weight: 600; text-decoration: none; }
+.banner.ok { background: var(--ok-bg); color: var(--ok); } .banner.warn { background: var(--warn-bg); color: var(--warn); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1rem; }
+.tile, .panel { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; }
+.panel { margin-bottom: 1rem; }
+.tile.ok { border-left: 4px solid var(--ok); } .tile.warn { border-left: 4px solid var(--warn); background: var(--warn-bg); }
+.tile.bad { border-left: 4px solid var(--bad); background: var(--bad-bg); }
+.tile p { margin: .2rem 0; color: var(--muted); font-size: .88rem; }
+.tile .big { font-size: 1.7rem; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+th { text-align: left; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); padding: .4rem .5rem; }
+td { border-bottom: 1px solid var(--line); padding: .4rem .5rem; vertical-align: top; }
+table.mini td { padding: .15rem .3rem; border: 0; } table.postings { width: auto; min-width: 24rem; }
+.num { text-align: right; font-variant-numeric: tabular-nums; } .neg { color: var(--bad); }
+.count { background: var(--line); border-radius: 1rem; padding: 0 .5rem; font-size: .8rem; margin-left: .3rem; }
+.state { padding: .05rem .45rem; border-radius: .3rem; font-size: .8rem; background: var(--line); }
+.state-completed, .state-accepted, .state-delivered { background: var(--ok-bg); color: var(--ok); }
+.state-failed, .state-reversed, .state-rejected { background: var(--bad-bg); color: var(--bad); }
+.state-unknown, .state-needs_review, .state-reserved, .state-initiated, .state-pending { background: var(--warn-bg); color: var(--warn); }
+dl { display: grid; grid-template-columns: 11rem 1fr; gap: .35rem 1rem; margin: 0; } dt { color: var(--muted); } dd { margin: 0; }
+button { padding: .45rem .9rem; font-size: .9rem; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: .4rem; cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus { outline: 3px solid #f2c46d; outline-offset: 1px; }
+.search label { display: block; font-weight: 600; margin-bottom: .3rem; }
+.search div { display: flex; gap: .5rem; max-width: 44rem; }
+.search input { flex: 1; padding: .5rem .7rem; font-size: 1rem; border: 1px solid #c9ced5; border-radius: .4rem; }
+.flash { padding: .5rem .8rem; border-radius: .4rem; } .flash.success { background: var(--ok-bg); color: var(--ok); }
+.flash.error { background: var(--bad-bg); color: var(--bad); }
+form.inline { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; }
+.message { border-left: 3px solid #f2c46d; padding-left: .6rem; }
+.facts dl { grid-template-columns: 9rem 1fr; }

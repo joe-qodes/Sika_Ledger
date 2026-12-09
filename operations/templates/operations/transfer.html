@@ -1,0 +1,64 @@
+{% extends "operations/base.html" %}{% load sika %}
+{% block title %}Transfer {{ transfer.id|stringformat:"s"|slice:":8" }}{% endblock %}
+{% block content %}
+<h1>Transfer <span class="mono">{{ transfer.id }}</span></h1>
+
+<section class="panel facts">
+  <dl>
+    <dt>State</dt><dd><span class="state state-{{ transfer.state }}">{{ transfer.state }}</span>{% if transfer.failure_reason %} · {{ transfer.failure_reason }}{% endif %}</dd>
+    <dt>Amount</dt><dd>{{ transfer.amount|ghs }}</dd>
+    <dt>From</dt><dd>{{ transfer.source.code }} ({{ transfer.source.name }}){% if owner %} · customer {{ owner.phone }}{% endif %}</dd>
+    <dt>To</dt><dd>{{ transfer.destination.code }} ({{ transfer.destination.name }})</dd>
+    <dt>Description</dt><dd>{{ transfer.description }}</dd>
+    <dt>Created</dt><dd>{{ transfer.created_at|date:"j M Y H:i:s" }}</dd>
+    <dt>Request IDs</dt><dd class="mono">{{ request_ids|join:", "|default:"—" }}</dd>
+  </dl>
+</section>
+
+{% if payout %}
+<section class="panel">
+  <h2>Payout</h2>
+  <dl>
+    <dt>Provider</dt><dd>{{ payout.provider }} · account {{ payout.account_number }}</dd>
+    <dt>Status</dt><dd><span class="state state-{{ payout.status }}">{{ payout.status }}</span></dd>
+    <dt>Sends · checks</dt><dd>{{ payout.sends }} · {{ payout.checks }}</dd>
+    <dt>Last answer</dt><dd>{{ payout.last_reason|default:"—" }}</dd>
+    <dt>Provider reference</dt><dd class="mono">{{ payout.provider_reference|default:"—" }}</dd>
+  </dl>
+  {% if can_act and payout.status == "unknown" or can_act and payout.status == "needs_review" %}
+    <form method="post" action="{% url 'operations:check_payout' transfer.id %}">{% csrf_token %}
+      <button>Ask {{ payout.provider }} now</button>
+      <span class="muted">The provider's answer decides what happens. Nothing is guessed.</span>
+    </form>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>State history</h2>
+  <table>
+    <thead><tr><th>When</th><th>From</th><th>To</th><th>Reason</th></tr></thead>
+    <tbody>{% for e in history %}<tr><td>{{ e.created_at|date:"H:i:s.u"|slice:":12" }}</td><td>{{ e.from_state|default:"—" }}</td><td>{{ e.to_state }}</td><td>{{ e.reason|default:"" }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <h2>Ledger entries</h2>
+  {% for entry in entries %}
+    <h3>{{ entry.description }} <small class="muted">{{ entry.created_at|date:"H:i:s" }}</small></h3>
+    <table class="postings">
+      {% for p in entry.postings.all %}<tr><td>{{ p.account.code }}</td><td class="num {% if p.amount < 0 %}neg{% endif %}">{{ p.amount|ghs }}</td></tr>{% endfor %}
+    </table>
+  {% empty %}<p class="none">No money has moved for this transfer.</p>{% endfor %}
+</section>
+
+<section class="panel">
+  <h2>Events, webhooks and messages</h2>
+  <table>
+    <thead><tr><th>Event</th><th>Created</th><th>Relayed</th></tr></thead>
+    <tbody>{% for e in events %}<tr><td>{{ e.event_type }}</td><td>{{ e.created_at|date:"H:i:s" }}</td><td>{{ e.published_at|date:"H:i:s"|default:"not yet" }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% for d in deliveries %}<p>Webhook to {{ d.endpoint.url }}: <strong>{{ d.status }}</strong> after {{ d.attempts }} attempt{{ d.attempts|pluralize }}</p>{% endfor %}
+  {% for n in notifications %}<p class="message">To {{ n.account_code }}: {{ n.text }}</p>{% endfor %}
+</section>
+{% endblock %}

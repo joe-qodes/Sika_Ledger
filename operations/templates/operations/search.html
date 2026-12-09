@@ -1,0 +1,22 @@
+{% extends "operations/base.html" %}{% load sika %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<h1>Search</h1>
+<form method="get" class="search">
+  <label for="q">Transfer ID, request ID, phone number or account code</label>
+  <div><input id="q" name="q" value="{{ query }}" autofocus placeholder="e.g. 0241234567, wallet:ama, demo-payout-1"><button>Search</button></div>
+</form>
+{% if query %}
+  <p class="muted">{% if results %}{{ results|length }} transfer{{ results|length|pluralize }} by {{ kind }}{% else %}Nothing matched “{{ query }}”.{% endif %} Searches are recorded in the audit log.</p>
+  {% if results %}
+  <table>
+    <thead><tr><th>Transfer</th><th>Created</th><th>From</th><th>To</th><th class="num">Amount</th><th>State</th></tr></thead>
+    <tbody>{% for t in results %}
+      <tr><td><a class="mono" href="{% url 'operations:transfer' t.id %}">{{ t.id|stringformat:"s"|slice:":8" }}…</a></td>
+      <td>{{ t.created_at|date:"j M H:i" }}</td><td>{{ t.source.code }}</td><td>{{ t.destination.code }}</td>
+      <td class="num">{{ t.amount|ghs }}</td><td><span class="state state-{{ t.state }}">{{ t.state }}</span></td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% endif %}
+{% endif %}
+{% endblock %}

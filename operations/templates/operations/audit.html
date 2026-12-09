@@ -1,0 +1,19 @@
+{% extends "operations/base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<h1>Audit log</h1>
+<form method="post" class="inline">{% csrf_token %}
+  <button>Verify the whole chain</button>
+  {% if problems is not None %}
+    {% if problems %}<span class="flash error">NOT intact: {{ problems|length }} problem{{ problems|pluralize }}. {{ problems.0 }}</span>
+    {% else %}<span class="flash success">Intact: every event links to the one before, and none was changed.</span>{% endif %}
+  {% endif %}
+</form>
+<table>
+  <thead><tr><th>#</th><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>IP</th><th>Details</th></tr></thead>
+  <tbody>{% for e in events %}
+    <tr><td class="num">{{ e.id }}</td><td>{{ e.occurred_at|date:"j M H:i:s" }}</td><td>{{ e.actor }}</td><td>{{ e.action }}</td><td class="mono">{{ e.target }}</td><td>{{ e.ip|default:"" }}</td><td class="small">{{ e.details }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+<p class="muted small">Latest 100 events. Each one's hash covers the one before it (Bit 12), so changing or deleting history is detectable.</p>
+{% endblock %}

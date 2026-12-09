@@ -1,0 +1,27 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% block head %}{% endblock %}
+  <title>{% block title %}Operations{% endblock %} · Sika Ledger</title>
+  <link rel="stylesheet" href="{% static 'operations/ops.css' %}">
+</head>
+<body>
+  <header class="bar">
+    <span class="brand">Sika <span>Operations</span></span>
+    <nav>
+      <a href="{% url 'operations:overview' %}" {% if section == "overview" %}aria-current="page"{% endif %}>Overview</a>
+      <a href="{% url 'operations:attention' %}" {% if section == "attention" %}aria-current="page"{% endif %}>Needs attention</a>
+      <a href="{% url 'operations:search' %}" {% if section == "search" %}aria-current="page"{% endif %}>Search</a>
+      <a href="{% url 'operations:audit' %}" {% if section == "audit" %}aria-current="page"{% endif %}>Audit log</a>
+      <a href="{% url 'admin:index' %}">Admin</a>
+    </nav>
+    <span class="who">{{ user.username }} · {% if can_act %}operator{% else %}view only{% endif %}</span>
+  </header>
+  <main>
+    {% for message in messages %}<p class="flash {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
