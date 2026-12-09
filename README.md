@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 4 of 14 (concurrency). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 5 of 14 (transfer API with idempotency keys). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -18,6 +18,23 @@ docker compose up -d --wait          # start PostgreSQL
 .venv\Scripts\python manage.py seed_demo   # demo accounts and transfers
 .venv\Scripts\python manage.py runserver   # then open http://127.0.0.1:8000/health/
 ```
+
+## Using the API
+
+```powershell
+.venv\Scripts\python manage.py create_api_client "My app"   # prints a key once
+```
+
+```
+POST /v1/transfers
+Authorization: Bearer sk_...
+Idempotency-Key: <unique per intended transfer; reuse only when retrying it>
+Content-Type: application/json
+
+{"source": "wallet:ama", "destination": "wallet:kofi", "amount": 3000, "currency": "GHS"}
+```
+
+Amounts are integers in pesewas (3000 = GHS 30.00). Retrying with the same key never moves money twice; the stored response is returned with `Idempotent-Replayed: true`. `GET /v1/accounts/<code>` returns an account's balance. Details: [docs/notes/bit-05-transfer-api.md](docs/notes/bit-05-transfer-api.md).
 
 ## How this project is built
 

@@ -76,25 +76,39 @@ def post_entry(description: str, lines: Sequence[Line]) -> JournalEntry:
     On success, the entry is committed by the time this function returns.
     On any error, nothing at all is written.
     """
-    _validate_shape(lines)
-
     # durable=True: this must be the outermost transaction. If post_entry were
     # called inside someone else's transaction, "returned successfully" would
     # not yet mean "committed", and the caller's later failure could undo it.
     with transaction.atomic(durable=True):
-        accounts = _lock_accounts(lines)
-        _check_single_currency(accounts)
-        net_change = _net_change_per_account(lines)
-        _check_wallets_stay_non_negative(accounts, net_change)
-
-        entry = JournalEntry.objects.create(description=description)
-        # One INSERT statement for all postings; the database trigger then adds
-        # their net amounts to the cached balances (migration 0003).
-        Posting.objects.bulk_create(
-            Posting(entry=entry, account=accounts[line.account_code], amount=line.amount)
-            for line in lines
-        )
+        entry = record_entry(description, lines)
     # COMMIT has happened here: the deferred balance check ran, and the row locks are released.
+    return entry
+
+
+def record_entry(description: str, lines: Sequence[Line]) -> JournalEntry:
+    """Write an entry as part of a transaction the CALLER controls (ADR-0007).
+
+    For code that must commit the entry together with other rows, such as the
+    API saving an idempotency record. The caller owns the outermost
+    transaction.atomic(durable=True), so "committed" still means "committed".
+    Everything else should call post_entry().
+    """
+    if not transaction.get_connection().in_atomic_block:
+        raise RuntimeError("record_entry() must run inside transaction.atomic()")
+
+    _validate_shape(lines)
+    accounts = _lock_accounts(lines)
+    _check_single_currency(accounts)
+    net_change = _net_change_per_account(lines)
+    _check_wallets_stay_non_negative(accounts, net_change)
+
+    entry = JournalEntry.objects.create(description=description)
+    # One INSERT statement for all postings; the database trigger then adds
+    # their net amounts to the cached balances (migration 0003).
+    Posting.objects.bulk_create(
+        Posting(entry=entry, account=accounts[line.account_code], amount=line.amount)
+        for line in lines
+    )
     return entry
 
 

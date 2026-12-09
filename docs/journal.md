@@ -174,3 +174,43 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 5: Transfer API and idempotency keys (2026-12-09)
+
+**Built:**
+- **`api` app:**
+  - `ApiClient`: API keys stored only as SHA-256 hashes, plus a `create_api_client` command.
+  - Bearer-token authentication, required on every endpoint.
+  - `IdempotencyRecord`: unique per (client, key).
+  - `run_once()`: claims the key with `INSERT … ON CONFLICT DO NOTHING RETURNING id`, then records the entry and saves the response in one durable transaction.
+  - A strict pesewas field (rejects `"3000"`, `3000.0` and `true`).
+  - One error format (`{"error": {"code", "message", "details"}}`).
+- **Endpoints:** `POST /v1/transfers` and `GET /v1/accounts/<code>`.
+- **Ledger:** new `record_entry()` writes inside a caller-owned transaction; `post_entry()` now wraps it.
+- **Tests:** `tests/helpers.py` holds the shared `run_concurrently()`, and the Bit 4 tests now use it. 32 new tests in `tests/test_api.py`, 94 in total, all passing.
+- **Decision:** ADR-0007.
+
+**Evidence:**
+- **Concurrent retries:** 10 identical requests at the same instant gave one transfer and ten identical 201s (9 replayed). Ama was debited once. Stable across 3 repeated runs.
+- **Crash test:** a failure after the entry is written leaves no record and no money moved, and the retry then succeeds normally.
+- **Experiment:** naive check-then-insert made 9 of 10 concurrent retries crash with `IntegrityError` (500s), so the clients never learned the outcome. Code restored afterwards.
+- **Live server:** first request 201; same key again gave 201 with `Idempotent-Replayed: true` and the same transfer id; no API key gave 401. Ama's balance was GHS 144.00, as expected.
+
+**Problems hit:** `GET /v1/accounts/<unknown>` crashed with `'Http404' object has no attribute 'get_codes'`. My error handler assumed every exception was a DRF exception, but Django's `Http404` isn't one. Fixed by converting `Http404` and `PermissionDenied` to their DRF equivalents first, and the test now checks the error code too.
+
+**Noticed:** replayed bodies have reordered keys, because `jsonb` doesn't keep key order. The data is equal but not byte-identical. Documented as a limitation.
+
+**My understanding:** *(answer the seven questions at the end of `notes/bit-05-transfer-api.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+
+**Open questions:**
+-

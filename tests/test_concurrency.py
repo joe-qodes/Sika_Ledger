@@ -13,16 +13,15 @@ the check, which makes any interleaving happen on every run. Correct code
 must still pass with the pause; incorrect code then fails reliably, not by luck.
 """
 
-import threading
 import time
 from collections import Counter
 from unittest import mock
 
 import pytest
-from django.db import connection
 
 from ledger import services
 from ledger.services import InsufficientFunds, Line, get_balance, post_entry
+from tests.helpers import run_concurrently
 
 THREADS = 10
 
@@ -39,29 +38,17 @@ def slow_overdraft_check():
         yield
 
 
-def run_concurrently(jobs):
-    """Start every job at the same instant; return each job's outcome as a string."""
-    barrier = threading.Barrier(len(jobs))
-    outcomes = [None] * len(jobs)
+def run_transfers_concurrently(jobs):
+    """Run the jobs at the same instant; describe each outcome as a short string."""
 
-    def worker(index, job):
-        try:
-            barrier.wait()
-            job()
-            outcomes[index] = "ok"
-        except InsufficientFunds:
-            outcomes[index] = "insufficient_funds"
-        except Exception as error:  # anything else is a bug the test should report
-            outcomes[index] = f"{type(error).__name__}: {error}"
-        finally:
-            connection.close()  # each thread opened its own connection; release it
+    def describe(result):
+        if isinstance(result, InsufficientFunds):
+            return "insufficient_funds"
+        if isinstance(result, Exception):  # anything else is a bug the test should report
+            return f"{type(result).__name__}: {result}"
+        return "ok"
 
-    threads = [threading.Thread(target=worker, args=(i, job)) for i, job in enumerate(jobs)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    return outcomes
+    return [describe(result) for result in run_concurrently(jobs)]
 
 
 def transfer(source, destination, pesewas):
@@ -76,7 +63,7 @@ def test_concurrent_transfers_cannot_overdraw_a_wallet(accounts, slow_overdraft_
     # Exactly three can succeed (90.00); the other seven must be refused.
     post_entry("cash in", [Line("settlement:agent-network", -10_000), Line("wallet:ama", 10_000)])
 
-    outcomes = run_concurrently([transfer("wallet:ama", "wallet:kofi", 3_000)] * THREADS)
+    outcomes = run_transfers_concurrently([transfer("wallet:ama", "wallet:kofi", 3_000)] * THREADS)
 
     assert Counter(outcomes) == {"ok": 3, "insufficient_funds": 7}
     assert get_balance(accounts["ama"]) == 1_000
@@ -98,7 +85,7 @@ def test_opposite_transfers_at_the_same_time_do_not_deadlock(accounts, slow_over
     )
 
     jobs = [transfer("wallet:ama", "wallet:kofi", 100), transfer("wallet:kofi", "wallet:ama", 100)]
-    outcomes = run_concurrently(jobs * (THREADS // 2))
+    outcomes = run_transfers_concurrently(jobs * (THREADS // 2))
 
     assert outcomes == ["ok"] * THREADS
     assert get_balance(accounts["ama"]) == 10_000
