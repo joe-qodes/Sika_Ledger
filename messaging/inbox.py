@@ -7,6 +7,8 @@ from collections.abc import Callable
 
 from django.db import connection, transaction
 
+from observability.context import new_request_id, request_id
+
 logger = logging.getLogger(__name__)
 
 
@@ -86,12 +88,19 @@ def consume(
             last_message_at = time.monotonic()
             stats["received"] += 1
             event = json.loads(message.value())
+            # Continue the original request's id, so this consumer's logs join up with it.
+            token = request_id.set(event.get("request_id") or new_request_id())
             if use_inbox:
                 ran = handle_once(consumer_name, event["event_id"], lambda e=event: handle(e))
             else:
                 handle(event)
                 ran = True
             stats["handled" if ran else "duplicates"] += 1
+            logger.info(
+                "event handled",
+                extra={"consumer": consumer_name, "type": event["type"], "duplicate": not ran},
+            )
+            request_id.reset(token)
             consumer.commit(message=message, asynchronous=False)
     finally:
         consumer.close()  # leave the group cleanly; an unclosed consumer can block exit

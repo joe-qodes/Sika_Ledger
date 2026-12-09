@@ -1,6 +1,6 @@
 # Sika Ledger threat model
 
-- **Last reviewed:** 2026-12-09 (Bit 12)
+- **Last reviewed:** 2026-12-09 (Bit 13: containers and metrics added)
 - **Method:** STRIDE per component, then a ranked list of residual risks.
 
 A threat model answers four questions:
@@ -92,6 +92,9 @@ STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**
 | Vulnerable dependencies | Exact pins; `pip-audit` in CI | CI |
 | Common insecure code patterns | Ruff Bandit (`S`) rules on all code | `pyproject.toml` |
 | Key compromise | Key rotation without downtime (`rotate_encryption_keys`) | `test_key_rotation` |
+| A compromised process taking over its container | Containers run as an unprivileged user (uid 10001); build tools aren't in the image | `Dockerfile`; CI checks `id -u` is not 0 |
+| Metrics revealing volumes and internal names | `/metrics` requires a bearer token (constant-time comparison) | `test_metrics_require_the_token` |
+| Log injection through a caller's request ID | Only short, plain IDs are accepted; others are replaced | `test_unsafe_request_ids_are_replaced` |
 | Silent abuse | Audit events for auth failures, rate-limit breaches, endpoint changes, key rotation and payouts sent to review | `security/audit.py` |
 
 ## 3. Residual risks, ranked
@@ -99,12 +102,13 @@ STRIDE is a checklist of six kinds of attack: **S**poofing, **T**ampering, **R**
 | # | Risk | Why it matters | Plan |
 |---|---|---|---|
 | **R1** | **No account ownership check.** Any API client can debit any wallet it names. | Today the API is effectively *server-to-server for one trusted operator*. Opening it to third parties would let one client move another's customers' money. | Before any multi-tenant use: bind wallets to clients, plus customer authorisation (PIN/OTP) for debits. |
-| R2 | Keys come from environment variables. | Visible to anyone with shell access on the server; easy to leak in logs or crash dumps. | A secrets manager or KMS in deployment (Bit 13). |
-| R3 | No limit on failed logins per IP. | Not a guessing risk (256-bit keys), but noisy traffic costs resources. | Rate limit by IP at the API gateway or proxy (Bit 13). |
+| R2 | Keys come from environment variables. | Visible to anyone with shell access on the server; easy to leak in logs or crash dumps. | A secrets manager or KMS at real deployment. *(Bit 13 deployed only locally: still open.)* |
+| R3 | No limit on failed logins per IP. | Not a guessing risk (256-bit keys), but noisy traffic costs resources. | Rate limit by IP at the API gateway or proxy. *(Still open: needs a real gateway.)* |
 | R4 | Settlement reports aren't authenticated. | A forged report could hide breaks. | Fetch over mutual TLS / SFTP with pinned host keys, or require signed reports. |
 | R5 | The tail of the audit log can be truncated without detection. | The chain proves the middle is intact, not that nothing came after the last event. | Periodically publish the head hash outside the database (anchoring). |
 | R6 | DNS check/use gap in webhook delivery. | A fast-rebinding DNS name could slip through. | Send webhooks through an egress proxy that enforces the address rules. |
 | R7 | Admin site protected only by Django passwords. | An admin can see personal data. | 2FA, IP allow-list, or SSO for `/admin` in deployment. |
+| R9 | `/health/` and `/metrics` accept plain HTTP (Bit 13), and the metrics token travels unencrypted on the internal network. | Anyone who can listen on that network can read the token, then volumes and error rates. | Keep these ports off the internet (only the TLS proxy is public); use mTLS or a network policy between Prometheus and the API. |
 | R8 | No encryption of personal data columns (names, phone numbers). | A backup leak exposes customers. | Encrypt or tokenise personal-data columns where queries allow. |
 
 ## 4. Did we do a good job?

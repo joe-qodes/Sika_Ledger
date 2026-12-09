@@ -1,6 +1,37 @@
-# Local infrastructure for development. Start with:  docker compose up -d
-# The Django app itself runs on your machine for fast feedback; it is
-# containerised in a later bit.
+# Two ways to run (Bit 13):
+#   docker compose up -d                  infrastructure only; run Django on your machine
+#   docker compose --profile app up -d    the WHOLE system in containers (run
+#                                         `python deploy/make_local_env.py` once first)
+#
+# Every application service runs the same image with a different command.
+# They talk to each other by service name (postgres, redpanda, volta, api).
+
+x-app: &app
+  image: sika-ledger:dev
+  build: .
+  profiles: ["app"]
+  env_file: deploy/local.env  # generated secrets, git-ignored
+  environment: &app-env
+    DJANGO_DEBUG: "false"
+    # The stack has its OWN database and topic, so it never mixes with your
+    # development data (a different encryption key couldn't read it anyway).
+    POSTGRES_HOST: stack-db
+    POSTGRES_PORT: "5432"
+    POSTGRES_PASSWORD: sika-stack-password  # matches stack-db: local only
+    KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    TRANSFER_EVENTS_TOPIC: stack.transfer-events
+    PROVIDER_VOLTA_WALLET_URL: http://volta:9001
+    DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api
+    # No TLS proxy in front of this LOCAL stack, so don't redirect to https.
+    # In production a proxy terminates TLS and this stays on (the default).
+    DJANGO_SECURE_SSL_REDIRECT: "false"
+    RATE_LIMIT_TRANSFERS_PER_MINUTE: ${RATE_LIMIT_TRANSFERS_PER_MINUTE:-60}
+    LOG_FORMAT: json
+  restart: unless-stopped
+  depends_on: &app-deps
+    migrate: {condition: service_completed_successfully}
+    redpanda: {condition: service_healthy}
+  healthcheck: {disable: true}  # only the api serves /health/
 
 services:
   postgres:
@@ -39,5 +70,101 @@ services:
       timeout: 5s
       retries: 30
 
+  # --- The application (profile "app") -----------------------------------------------
+
+  stack-db:
+    image: postgres:17
+    profiles: ["app"]
+    environment:
+      POSTGRES_DB: sika
+      POSTGRES_USER: sika
+      POSTGRES_PASSWORD: sika-stack-password  # local only
+    ports: ["5434:5432"]  # for inspecting it from your machine
+    volumes:
+      - stackpgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sika -d sika"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  # Runs once, before anything else: brings the schema up to date, then exits.
+  migrate:
+    <<: *app
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+    depends_on:
+      stack-db: {condition: service_healthy}
+
+  api:
+    <<: *app
+    ports: ["8000:8000"]
+    healthcheck:  # the Dockerfile's check, re-enabled for this service
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  relay:
+    <<: *app
+    command: ["python", "manage.py", "relay_outbox"]
+
+  payouts:
+    <<: *app
+    command: ["python", "manage.py", "consume_payouts"]
+    depends_on:
+      <<: *app-deps
+      volta: {condition: service_started}
+
+  notifications:
+    <<: *app
+    command: ["python", "manage.py", "consume_notifications"]
+
+  webhook-events:
+    <<: *app
+    command: ["python", "manage.py", "consume_webhooks"]
+
+  webhook-sender:
+    <<: *app
+    command: ["python", "manage.py", "send_webhooks"]
+
+  recovery:
+    <<: *app
+    command: ["python", "manage.py", "recover_transfers", "--interval", "30"]
+
+  # The simulated provider (Bit 7), now in a container too.
+  volta:
+    <<: *app
+    command: ["python", "-m", "provider_sim.server", "--name", "volta-wallet", "--host", "0.0.0.0", "--port", "9001"]
+    depends_on: {}
+
+  # --- Observability (profile "app") ----------------------------------------------------
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: ["app"]
+    ports: ["9090:9090"]
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./deploy/metrics_token:/etc/prometheus/metrics_token:ro
+    depends_on: [api]
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    profiles: ["app"]
+    ports: ["3000:3000"]
+    env_file: deploy/local.env  # GF_SECURITY_ADMIN_PASSWORD
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"  # local only: view dashboards without logging in
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"  # don't download extra plugins at start-up
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+
 volumes:
   pgdata:
+  stackpgdata:

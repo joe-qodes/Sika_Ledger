@@ -60,8 +60,10 @@ def main():
     parser = argparse.ArgumentParser(description="Run a simulated payment provider.")
     parser.add_argument("--name", default="volta-wallet")
     parser.add_argument("--port", type=int, default=9001)
+    # 127.0.0.1 = this machine only. In a container, 0.0.0.0 lets other containers reach it.
+    parser.add_argument("--host", default="127.0.0.1")
     args = parser.parse_args()
-    uvicorn.run(create_app(args.name), host="127.0.0.1", port=args.port)
+    uvicorn.run(create_app(args.name), host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

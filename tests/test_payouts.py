@@ -34,7 +34,7 @@ from tests.conftest import KOFI
 from tests.helpers import run_concurrently
 from tests.test_api import make_http_client, send
 from transfers.models import Transfer, TransferEvent, TransferState
-from transfers.services import find_suspense_mismatch
+from transfers.services import find_suspense_mismatch, suspense_balance
 
 UNKNOWN_NUMBER = "0999999999"
 
@@ -100,7 +100,7 @@ def test_accepted_payout_completes_the_transfer(volta, ama_has_100):
     assert kofi_at_provider(volta) == 3_000  # the customer really got it
     assert balance("wallet:ama") == 7_000
     assert balance("settlement:volta-wallet") == 3_000  # we now owe volta-wallet GHS 30
-    assert balance("suspense:transfers") == 0
+    assert suspense_balance() == 0
 
 
 @pytest.mark.django_db
@@ -113,7 +113,7 @@ def test_rejected_payout_is_reversed(volta, ama_has_100):
     assert refreshed(transfer).state == TransferState.REVERSED
     assert TransferEvent.objects.last().reason == "provider_rejected:account_not_found"
     assert balance("wallet:ama") == 10_000  # money back
-    assert balance("suspense:transfers") == 0
+    assert suspense_balance() == 0
 
 
 @pytest.mark.django_db
@@ -147,7 +147,7 @@ def test_unknown_outcome_keeps_the_money_in_suspense(volta, ama_has_100):
     assert payout.status == PayoutStatus.UNKNOWN
     assert payout.last_reason == "http_503"
     assert refreshed(transfer).state == TransferState.RESERVED  # NOT reversed
-    assert balance("suspense:transfers") == 3_000
+    assert suspense_balance() == 3_000
     assert payout.next_action_at > timezone.now()  # a status check is scheduled
 
 
@@ -207,7 +207,7 @@ def test_unresolved_for_a_day_goes_to_a_human_never_to_a_reversal(volta, ama_has
     assert done["needs_review"] == 1
     assert payout_of(transfer).status == PayoutStatus.NEEDS_REVIEW
     assert refreshed(transfer).state == TransferState.RESERVED  # money held, not refunded
-    assert balance("suspense:transfers") == 3_000
+    assert suspense_balance() == 3_000
     dispatch(transfer.id)  # workers keep out of payouts under review
     assert payout_of(transfer).status == PayoutStatus.NEEDS_REVIEW
 
@@ -323,7 +323,7 @@ def test_chaos_every_payout_ends_final_and_the_ledger_agrees_with_the_provider(v
     paid = sum(t.amount for t in transfers if t.state == TransferState.COMPLETED)
     assert kofi_at_provider(volta) == paid
     assert balance("settlement:volta-wallet") == paid
-    assert balance("suspense:transfers") == 0
+    assert suspense_balance() == 0
     assert find_suspense_mismatch() is None
     assert balance("wallet:ama") == 10_000 - paid
 

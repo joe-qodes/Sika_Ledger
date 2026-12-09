@@ -17,6 +17,8 @@ from typing import Protocol
 from django.db import transaction
 from django.utils import timezone
 
+from observability.context import request_id
+
 from .models import OutboxMessage
 
 
@@ -36,6 +38,8 @@ def publish_event(*, topic: str, key: str, event_type: str, data: dict) -> Outbo
         "type": event_type,
         "occurred_at": timezone.now().isoformat(),
         "data": data,
+        # The API request that caused this event: lets logs be followed across services.
+        "request_id": request_id.get(),
     }
     message.save()
     return message

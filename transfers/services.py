@@ -27,19 +27,45 @@ from messaging.outbox import publish_event
 
 from .models import Transfer, TransferEvent, TransferState
 
-SUSPENSE_CODE = "suspense:transfers"
+# Money in flight is held in one of several suspense accounts ("shards").
+# With ONE account, every transfer queued for the same row lock: the Bit 13
+# load test plateaued at ~32 transfers/s with 100% of lock waits on that row.
+# A transfer's shard comes from its id, so traffic spreads evenly.
+SUSPENSE_PREFIX = "suspense:transfers"
+SUSPENSE_SHARDS = 16
 
 
 class InvalidTransition(Exception):
     """The requested step isn't possible from the transfer's current state."""
 
 
-def ensure_suspense_account() -> Account:
+def suspense_code_for(transfer) -> str:
+    return f"{SUSPENSE_PREFIX}:{transfer.id.int % SUSPENSE_SHARDS:02d}"
+
+
+def ensure_suspense_account(code: str) -> Account:
     account, _ = Account.objects.get_or_create(
-        code=SUSPENSE_CODE,
-        defaults={"name": "Transfers in flight", "kind": AccountKind.SUSPENSE},
+        code=code, defaults={"name": "Transfers in flight", "kind": AccountKind.SUSPENSE}
     )
     return account
+
+
+def suspense_accounts():
+    """Every suspense account: the shards, plus the single pre-Bit-13 account if present."""
+    return Account.objects.filter(code__startswith=SUSPENSE_PREFIX, kind=AccountKind.SUSPENSE)
+
+
+def suspense_balance() -> int:
+    return sum(account.balance for account in suspense_accounts())
+
+
+def _reserved_in(transfer) -> str:
+    """The suspense account this transfer's money went into, read from the ledger itself.
+
+    Not recomputed from the id: if SUSPENSE_SHARDS ever changes, or the transfer
+    was reserved before sharding existed, the money is still where the entry says.
+    """
+    return transfer.reserve_entry.postings.get(account__kind=AccountKind.SUSPENSE).account.code
 
 
 # --- Step 0: create ---------------------------------------------------------
@@ -86,19 +112,19 @@ def create_transfer(
 
 def reserve(transfer_id) -> Transfer:
     """INITIATED -> RESERVED (money moves into suspense), or -> FAILED if refused."""
-    ensure_suspense_account()
     with transaction.atomic(durable=True):
         transfer = _lock(transfer_id)
         if transfer.state != TransferState.INITIATED:
             return transfer  # already reserved (or further): nothing to do
 
+        suspense = ensure_suspense_account(suspense_code_for(transfer))
         try:
             with transaction.atomic():  # savepoint: a refusal undoes only this block
                 entry = record_entry(
                     f"Reserve transfer {transfer.id}",
                     [
                         Line(transfer.source.code, -transfer.amount),
-                        Line(SUSPENSE_CODE, transfer.amount),
+                        Line(suspense.code, transfer.amount),
                     ],
                 )
         except InsufficientFunds:
@@ -121,7 +147,7 @@ def complete(transfer_id) -> Transfer:
         transfer.settle_entry = record_entry(
             f"Settle transfer {transfer.id}",
             [
-                Line(SUSPENSE_CODE, -transfer.amount),
+                Line(_reserved_in(transfer), -transfer.amount),
                 Line(transfer.destination.code, transfer.amount),
             ],
         )
@@ -140,7 +166,7 @@ def reverse(transfer_id, reason: str) -> Transfer:
         transfer.reverse_entry = record_entry(
             f"Reverse transfer {transfer.id} ({reason})",
             [
-                Line(SUSPENSE_CODE, -transfer.amount),
+                Line(_reserved_in(transfer), -transfer.amount),
                 Line(transfer.source.code, transfer.amount),
             ],
         )
@@ -164,18 +190,17 @@ def process_internal_transfer(transfer_id) -> Transfer:
 
 
 def find_suspense_mismatch() -> tuple[int, int] | None:
-    """INV-7: suspense balance == total of RESERVED transfers. Returns None if they agree."""
+    """INV-7: total of all suspense accounts == total of RESERVED transfers. None if they agree."""
     from django.db.models import Sum
 
-    suspense = ensure_suspense_account()
-    suspense.refresh_from_db()
+    in_suspense = suspense_balance()
     in_flight = (
         Transfer.objects.filter(state=TransferState.RESERVED).aggregate(total=Sum("amount"))[
             "total"
         ]
         or 0
     )
-    return None if suspense.balance == in_flight else (suspense.balance, in_flight)
+    return None if in_suspense == in_flight else (in_suspense, in_flight)
 
 
 # --- Internals ----------------------------------------------------------------

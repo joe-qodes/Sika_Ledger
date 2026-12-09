@@ -11,3 +11,7 @@ uvicorn==0.56.0
 confluent-kafka==2.16.2
 # Security (Bit 12): encryption of stored secrets.
 cryptography==51.0.1
+# Deployment and observability (Bit 13).
+gunicorn==27.0.1
+whitenoise==6.12.0
+prometheus-client==0.26.0

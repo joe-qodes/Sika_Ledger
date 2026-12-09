@@ -1,0 +1,14 @@
+# Keep the image small and free of secrets: only what the service needs to run.
+.venv/
+.git/
+.github/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+staticfiles/
+docs/
+tests/
+loadtest/
+deploy/

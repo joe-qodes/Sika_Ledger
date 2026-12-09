@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 12 of 14 (security hardening). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 13 of 14 (containers, observability, load testing). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -113,6 +113,29 @@ External wallet operators and banks are simulated by a separate FastAPI service 
 .venv\Scripts\python -m provider_sim.server --port 9001     # API docs at http://127.0.0.1:9001/docs
 .venv\Scripts\python manage.py chaos_credits --count 300     # our outcomes vs. the provider's truth
 ```
+
+## Running everything in containers
+
+```powershell
+.venv\Scripts\python deploy\make_local_env.py          # once: secrets for the local stack (git-ignored)
+docker compose --profile app up -d --build --wait     # API, workers, simulator, Prometheus, Grafana
+```
+
+| What | Where |
+|---|---|
+| API | http://localhost:8000 (`/health/`, `/v1/...`) |
+| Grafana dashboard | http://localhost:3000 ("Sika Ledger: overview") |
+| Prometheus | http://localhost:9090 (alerts under *Alerts*) |
+
+The stack has its own database (port 5434) and topic, separate from your development data. Logs are JSON, and every line from one request shares a `request_id`:
+
+```powershell
+docker compose logs -f api payouts
+docker compose exec api python manage.py verify_ledger     # are all invariants intact?
+docker compose --profile app down                          # stop (add -v to also delete the stack's data)
+```
+
+Load test results and how to rerun them: **[loadtest/README.md](loadtest/README.md)**.
 
 ## How this project is built
 

@@ -1,0 +1,40 @@
+# Alerts: conditions a human must hear about (Bit 13). Each one answers
+# "what is broken for customers or for the money?", not "a CPU is busy".
+groups:
+  - name: sika
+    rules:
+      - alert: ApiErrorsHigh
+        expr: |
+          sum(rate(sika_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(sika_http_requests_total[5m])), 1e-9) > 0.01
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "More than 1% of API requests are failing with 5xx"
+
+      - alert: ApiSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(sika_http_request_duration_seconds_bucket{route="v1/transfers"}[5m]))) > 0.5
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "95% of transfer requests should finish within 500 ms"
+
+      - alert: OutboxRelayStuck
+        expr: sika_outbox_oldest_unpublished_seconds > 60
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "Events are not leaving the outbox: payouts, notifications and webhooks are stalled"
+
+      - alert: PayoutsNeedReview
+        expr: sika_payouts{status="needs_review"} > 0
+        labels: {severity: ticket}
+        annotations:
+          summary: "A payout has been UNKNOWN for 24 h and needs a human"
+
+      - alert: ReconciliationBreaks
+        expr: sika_reconciliation_open_breaks > 0
+        labels: {severity: page}
+        annotations:
+          summary: "The latest reconciliation found differences with a provider"

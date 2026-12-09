@@ -1,6 +1,6 @@
 # ADR-0008: Transfers as a persisted state machine, with money in flight held in a suspense account
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by ADR-0016 (the suspense account is now 16 shards)
 - **Date:** 2026-12-09
 - **Changes:** the transfer API contract from ADR-0007 (see Consequences)
 

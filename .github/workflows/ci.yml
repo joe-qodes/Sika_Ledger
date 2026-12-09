@@ -67,7 +67,15 @@ jobs:
       - name: Django deployment checklist
         run: |
           # A long random key, as production would have; the short CI key above would warn.
-          DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"             python manage.py check --deploy --fail-level WARNING
+          export DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"
+          python manage.py check --deploy --fail-level WARNING
 
       - name: Known vulnerabilities in dependencies
         run: pip-audit -r requirements.txt
+
+      # --- Container image (Bit 13) ---------------------------------------------
+      - name: Build the container image
+        run: |
+          docker build -t sika-ledger:ci .
+          # It must never run as root.
+          test "$(docker run --rm sika-ledger:ci id -u)" != "0"

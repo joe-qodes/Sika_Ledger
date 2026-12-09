@@ -1,0 +1,6 @@
+conc | tx/s    | p50 ms  | p95 ms  | p99 ms  | statuses | database sessions waiting on
+   1 |    13.8 |    75.8 |    88.0 |   121.6 | {201: 275} | IO:WalSync 63%, running 24%, LWLock:WALWrite 10%
+   5 |    36.2 |   131.3 |   211.6 |   250.9 | {201: 725} | Lock:transactionid 37%, Lock:tuple 24%, IO:WalSync 16%
+  10 |    30.6 |   222.3 |   828.9 |  1196.1 | {201: 611} | Lock:tuple 59%, Lock:transactionid 16%, LWLock:WALWrite 8%
+  20 |    31.7 |   529.3 |  1404.7 |  1876.9 | {201: 634} | Lock:tuple 67%, Lock:transactionid 13%, LWLock:WALWrite 7%
+  40 |    32.9 |  1189.2 |  2288.3 |  2761.7 | {201: 657} | Lock:tuple 67%, Lock:transactionid 13%, LWLock:WALWrite 7%

@@ -13,7 +13,6 @@ from tests.helpers import new_transfer, run_concurrently
 from transfers import services
 from transfers.models import Transfer, TransferEvent, TransferState
 from transfers.services import (
-    SUSPENSE_CODE,
     InvalidTransition,
     complete,
     create_transfer,
@@ -21,6 +20,7 @@ from transfers.services import (
     process_internal_transfer,
     reserve,
     reverse,
+    suspense_balance,
 )
 
 
@@ -29,7 +29,9 @@ def history(transfer):
 
 
 def balances(accounts):
-    return {name: get_balance(a) for name, a in accounts.items() if name != "agents"}
+    found = {name: get_balance(a) for name, a in accounts.items() if name != "agents"}
+    # Money in flight, summed over every suspense shard (Bit 13).
+    return found | {"suspense": suspense_balance()}
 
 
 # --- The happy paths ---------------------------------------------------------
@@ -206,7 +208,7 @@ def test_crash_between_reserve_and_complete_can_be_resumed(ama_has_100):
     # The crash left a well-defined state: reserved, money safely in suspense.
     transfer.refresh_from_db()
     assert transfer.state == TransferState.RESERVED
-    assert get_balance(ama_has_100["suspense"]) == 3_000
+    assert suspense_balance() == 3_000
     assert find_suspense_mismatch() is None
 
     # Calling it again carries on from where it stopped.
@@ -238,5 +240,34 @@ def test_one_transfer_advanced_by_several_workers_at_once_moves_money_once(ama_h
     assert {r.state for r in results} == {"completed"}
     assert get_balance(ama_has_100["ama"]) == 7_000
     assert len(history(transfer)) == 3
-    assert get_balance(ama_has_100["suspense"]) == 0
-    assert SUSPENSE_CODE == ama_has_100["suspense"].code
+    assert suspense_balance() == 0
+
+
+# --- Sharded suspense (Bit 13) ------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_transfers_are_spread_over_the_suspense_shards(ama_has_100):
+    for _ in range(40):
+        reserve(new_transfer(amount=100).id)
+
+    used = {
+        t.reserve_entry.postings.get(account__code__startswith="suspense:").account.code
+        for t in Transfer.objects.filter(state=TransferState.RESERVED)
+    }
+    assert len(used) >= 8  # 40 random ids over 16 shards: very unlikely to hit fewer
+    assert suspense_balance() == 4_000
+    assert find_suspense_mismatch() is None  # INV-7 adds up all the shards
+
+
+@pytest.mark.django_db
+def test_changing_the_shard_count_never_strands_money_in_flight(ama_has_100):
+    transfer = new_transfer()
+    reserve(transfer.id)
+
+    with mock.patch.object(services, "SUSPENSE_SHARDS", 3):  # a later deploy changes it
+        complete(transfer.id)
+
+    # Every shard back to 0: a total of 0 could hide +3,000 in one and -3,000 in another.
+    assert {a.code: a.balance for a in services.suspense_accounts() if a.balance} == {}
+    assert get_balance(ama_has_100["kofi"]) == 3_000

@@ -9,6 +9,11 @@ DJANGO_SETTINGS_MODULE = "config.settings"
 testpaths = ["tests"]
 markers = ["kafka: needs a running Redpanda/Kafka broker (docker compose up -d)"]
 addopts = "-ra --strict-markers"
+filterwarnings = [
+    # staticfiles/ is created by `collectstatic` when the Docker image is built (Bit 13);
+    # locally it doesn't exist, and WhiteNoise says so on every request.
+    "ignore:No directory at:UserWarning",
+]
 
 [tool.ruff]
 line-length = 100
@@ -22,4 +27,4 @@ select = ["E", "F", "I", "B", "UP", "S"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests use assert, fake secrets and plain random numbers by design.
-"tests/*" = ["S101", "S105", "S106", "S311"]
+"tests/*" = ["S101", "S105", "S106", "S107", "S311"]

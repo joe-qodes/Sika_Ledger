@@ -63,6 +63,9 @@ ALLOWED_HOSTS = [h for h in env("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").s
 if not DEBUG:
     # Plain http requests are redirected to https...
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)
+    # ...except the two paths that health checkers and Prometheus call over plain
+    # http inside the private network (Bit 13). Neither carries customer data.
+    SECURE_REDIRECT_EXEMPT = [r"^health/$", r"^metrics$"]
     # ...and browsers are told to never use http for this site again (HSTS), for a year.
     SECURE_HSTS_SECONDS = int(env("DJANGO_HSTS_SECONDS", "31536000"))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
@@ -98,6 +101,7 @@ INSTALLED_APPS = [
     "reconciliation",
     "webhooks",
     "security",
+    "observability",
     "api",
 ]
 
@@ -113,7 +117,11 @@ REST_FRAMEWORK = {
 }
 
 MIDDLEWARE = [
+    # First, so it times and logs everything, including what later middleware rejects.
+    "observability.middleware.ObservabilityMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # Serves the admin's CSS/JS from the app itself: no separate web server needed.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -171,6 +179,11 @@ USE_TZ = True  # store all timestamps in UTC; convert only for display
 # --- Static files and defaults --------------------------------------------
 
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"  # filled by `collectstatic` when the image is built
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
@@ -203,3 +216,33 @@ RATE_LIMITS = {
     "transfer_create": (int(env("RATE_LIMIT_TRANSFERS_PER_MINUTE", "60")), 60),
     "default": (int(env("RATE_LIMIT_REQUESTS_PER_MINUTE", "600")), 60),
 }
+
+# --- Observability (Bit 13) ---------------------------------------------------------
+# LOG_FORMAT=json in containers (one JSON object per line); readable text in development.
+LOG_FORMAT = env("LOG_FORMAT", "text")
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {"request_id": {"()": "observability.logs.RequestIdFilter"}},
+    "formatters": {
+        "json": {"()": "observability.logs.JsonFormatter"},
+        "text": {"format": "%(asctime)s %(levelname)s %(name)s [%(request_id)s] %(message)s"},
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": LOG_FORMAT,
+            "filters": ["request_id"],
+        }
+    },
+    "root": {"handlers": ["console"], "level": env("LOG_LEVEL", "INFO")},
+    "loggers": {
+        # Our middleware logs every request; Django's own request log would duplicate it.
+        "django.server": {"level": "WARNING"},
+        # Django logs each 4xx again AFTER our middleware finishes, so without a request id.
+        # Our request line already has the status; keep Django's logger for 5xx errors.
+        "django.request": {"level": "ERROR"},
+    },
+}
+# Prometheus must send this as a bearer token to read /metrics. Empty = open (development).
+METRICS_TOKEN = env("METRICS_TOKEN", "")

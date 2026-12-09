@@ -5,3 +5,6 @@ __pycache__/
 .ruff_cache/
 .env
 *.sqlite3
+staticfiles/
+deploy/local.env
+deploy/metrics_token

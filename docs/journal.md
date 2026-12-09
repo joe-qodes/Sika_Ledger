@@ -577,3 +577,58 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 13: Containers, observability and load testing (2026-12-09)
+
+**Built:**
+- **Containers:**
+  - one image for every process (multi-stage, non-root, Gunicorn, WhiteNoise);
+  - `compose.yaml` with a `--profile app` stack: 11 long-running services, plus a one-shot `migrate`, with their own database and topic;
+  - secrets generated per machine (`deploy/make_local_env.py`);
+  - CI builds the image and checks it isn't root.
+- **Observability** (`observability` app):
+  - `/metrics` (token-protected): HTTP counts and a latency histogram by **route pattern**, plus business metrics read from the database;
+  - Prometheus with 5 alerts; a Grafana dashboard provisioned from the repository;
+  - JSON logs; request IDs carried through outbox events into every consumer.
+- **`verify_ledger`:** checks every invariant on demand.
+- **`loadtest/`:** a load generator that also samples what PostgreSQL is waiting on.
+- **Sharded suspense** (16 accounts) after the load test found the bottleneck.
+- **Tests:** 258 in total (+16), passing locally and with CI's settings.
+- **Decisions:** ADR-0015, ADR-0016.
+
+**Why:** to run the system as production would, see inside it, and learn its limits from evidence.
+
+**Evidence:**
+- **The demo payout** went through every container to the provider and completed. Its request ID (`demo-payout-1`) appeared in logs from 4 containers.
+- **Load test, one suspense account:** a plateau at ~32 transfers per second; p99 2.76 s at 40 clients; **1,905 of 1,905 lock waits on `suspense:transfers`**.
+- **Load test, 16 shards:** ~58 per second (1.8×); p99 1.43 s; the bottleneck moved to WAL disk writes.
+- **After 9,855 transfers:** all invariants hold, zero 5xx errors, outbox empty, maximum relay lag 0.52 s.
+- **Experiment 1:** `complete` recomputing the shard left +3,000 / −3,000 in two shards, a total of 0. The test now checks every shard. Code restored.
+- **Experiment 2:** raw paths as metric labels; 1,000 requests gave 17,000 time series (17 with route patterns). Two tests failed. Code restored.
+
+**Problems hit:**
+- **The build failed in `collectstatic`:** the Bit 0 rule "no DB password with DEBUG off" did its job. Fixed with an explicit build-only placeholder.
+- **The stack would have shared my development database** (and couldn't decrypt its webhook secret). Gave it its own database and topic.
+- **Grafana downloaded plugins at every start;** disabled.
+- **The HTTPS redirect would have blocked health checks and Prometheus;** exempted those two internal paths.
+- **Django's duplicate 4xx warnings had no request ID;** set Django's request logger to ERROR.
+- **My first sharding test checked only the total,** which would have hidden stranded money. Found by thinking through the experiment before running it.
+- **A Bit 12 CI line had been merged into one line** by a script edit. Fixed with the editor and validated the YAML. A regex did the same thing again this bit.
+- **A `manage.py shell` banner** leaked into a shell variable: Django 6 prints "N objects imported". Used the ID from the API response instead.
+- **The threat model** promised R2/R3 "in Bit 13". Corrected to still open, and added R9 (plain-HTTP internal endpoints).
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-13-deploy-observe-load.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-
