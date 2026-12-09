@@ -11,7 +11,8 @@ addopts = "-ra --strict-markers"
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["*/migrations/*"]
+# Markdown is excluded so code examples in docs/ can stay aligned for reading.
+extend-exclude = ["*/migrations/*", "*.md"]
 
 [tool.ruff.lint]
 # E/F: errors and pyflakes, I: import order, B: likely bugs, UP: modern syntax

@@ -91,3 +91,40 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 3: Posting service and transactions (2026-12-09)
+
+**Built:**
+- **Posting service:** `ledger/services.py`, with `post_entry()` as the single way money moves.
+  - It validates the lines, loads all accounts in one query, enforces a single currency, and checks for overdrafts using each account's net change.
+  - It writes inside `transaction.atomic(durable=True)`.
+- **Typed errors:** `InvalidEntry`, `UnknownAccount`, `CurrencyMismatch` and `InsufficientFunds`, all subclasses of `LedgerError`.
+- **Read functions:** `get_balance()`, `get_history()` (avoids N+1 queries) and `get_total_of_all_balances()` (the INV-2 check).
+- **Demo command:** `seed_demo` creates demo accounts and entries.
+- **Tests:** 20 new tests in `tests/test_services.py`, 54 in total, all passing.
+- **Decision:** ADR-0005 (single posting service).
+
+**Why:** one entry point means the rules are written, tested and reviewed once. Typed errors let the API (Bit 5) give precise responses.
+
+**Verified:**
+- `pytest`: 54 passed. Lint, format and migration checks are clean.
+- `seed_demo`: final balances sum to exactly 0, and the overdraft attempt was refused. Running it a second time adds nothing.
+
+**Known gap:** the overdraft check is a check-then-act race. Two concurrent transfers can both read the old balance and overdraw a wallet. No current test catches it, because every test runs requests one at a time. Bit 4 reproduces it and fixes it.
+
+**Tooling note:** ruff also formats Python code blocks inside Markdown files. It changed comment spacing in `bit-02-data-model.md`, and would have failed CI's format check on the aligned examples in the Bit 3 notes. Markdown is now excluded in `pyproject.toml`, so only `.py` files are linted and formatted.
+
+**My understanding:** *(answer the seven questions at the end of `notes/bit-03-posting-service.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+
+**Open questions:**
+-

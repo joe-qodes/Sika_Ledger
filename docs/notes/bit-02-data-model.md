@@ -109,9 +109,9 @@ A **transaction** groups several SQL statements so they succeed or fail **as one
 ```python
 with transaction.atomic():
     entry = JournalEntry.objects.create(...)
-    Posting.objects.create(...)   # -3100
-    Posting.objects.create(...)   # +3000
-    Posting.objects.create(...)   # +100
+    Posting.objects.create(...)  # -3100
+    Posting.objects.create(...)  # +3000
+    Posting.objects.create(...)  # +100
 # ← COMMIT happens here; the deferred balance check runs now
 ```
 

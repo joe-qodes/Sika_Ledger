@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 2 of 14 (ledger data model). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 3 of 14 (posting service). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -15,6 +15,7 @@ Copy-Item .env.example .env
 docker compose up -d --wait          # start PostgreSQL
 .venv\Scripts\python manage.py migrate
 .venv\Scripts\python -m pytest       # run the tests
+.venv\Scripts\python manage.py seed_demo   # demo accounts and transfers
 .venv\Scripts\python manage.py runserver   # then open http://127.0.0.1:8000/health/
 ```
 
