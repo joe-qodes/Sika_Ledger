@@ -53,3 +53,41 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 2: Ledger data model (2026-12-09)
+
+**Built:**
+- **Models:** `Account` (code, name, kind, currency), `JournalEntry` and `Posting` (entry, account, signed amount in pesewas).
+- **Migration 0001:** the tables, plus CHECK constraints for nonzero amounts, valid account kinds and the currency format.
+- **Migration 0002:** PostgreSQL triggers that make entries and postings append-only, freeze each account's currency and kind, and check every entry's balance at commit (≥ 2 postings, sum = 0, one currency).
+- **Admin:** read-only pages for inspecting the ledger.
+- **Tests:** 22 new tests in `tests/test_ledger_model.py`, 34 in total, all passing.
+- **Decision:** ADR-0004 (enforce invariants in the database).
+
+**Why:** Python-level checks can be bypassed (`queryset.update()`, raw SQL, other services). The database is the one place every write must go through.
+
+**Verified:**
+- `pytest`: 34 passed.
+- Lint and format: clean.
+- Migration check: no missing migrations.
+- Migration 0002 tested in both directions: applied, reversed and re-applied cleanly.
+
+**Problems hit and what they taught:**
+- **Teardown failure:** `test_posting_amount_cannot_be_zero` failed at teardown. Django runs all deferred checks at the end of every test, and the test had left an entry with no postings. Fixed by giving that entry valid postings. The deferred balance check caught a sloppy test.
+- **Wrong error type:** the currency value `GHS1` raised `DataError`, not `IntegrityError`, because the column is `VARCHAR(3)` and rejects it first. Moved it into its own test that expects the right error.
+
+**Local setup note:** `.env` now points to my own database, user and password. It's git-ignored; CI uses its own values.
+
+**My understanding:** *(answer the six questions at the end of `notes/bit-02-data-model.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+
+**Open questions:**
+-

@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 1 of 14 (project setup). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 2 of 14 (ledger data model). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
