@@ -1,0 +1,23 @@
+# Local infrastructure for development. Start with:  docker compose up -d
+# The Django app itself runs on your machine for fast feedback; it is
+# containerised in a later bit.
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: sika
+      POSTGRES_USER: sika
+      POSTGRES_PASSWORD: sika-dev-password  # local development only
+    ports:
+      - "5433:5432"  # host port 5433, so it doesn't clash with any local PostgreSQL on 5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sika -d sika"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:

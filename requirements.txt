@@ -1,0 +1,5 @@
+# Runtime dependencies, pinned to exact versions so every machine and CI run is identical.
+Django==6.1.4
+djangorestframework==3.18.3
+psycopg[binary]==3.3.10
+python-dotenv==1.2.4
