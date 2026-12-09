@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 10 of 14 (reconciliation). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 11 of 14 (signed webhooks). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -60,6 +60,17 @@ The answer is `202 Accepted` with `"status": "reserved"`; follow it with `GET /v
 .venv\Scripts\python manage.py consume_payouts       # sends reserved payouts to providers
 .venv\Scripts\python manage.py recover_transfers     # finishes anything left unfinished
 ```
+
+## Webhooks
+
+Register a URL to be told when your transfers finish ([Bit 11 notes](docs/notes/bit-11-signed-webhooks.md)):
+
+```
+POST /v1/webhook-endpoints   {"url": "https://your-app.example/webhooks"}
+  -> {"id": 1, "url": "...", "secret": "whsec_..."}     (the secret is shown once)
+```
+
+Each webhook carries `Sika-Signature: t=<unix time>,v1=<HMAC-SHA256 of "<t>.<raw body>">`. Verify it before trusting the body, reject anything older than 5 minutes, and ignore repeats of the same `Sika-Event-Id`. Run `consume_webhooks` and `send_webhooks` alongside the relay.
 
 ## Reconciliation
 

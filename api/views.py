@@ -11,10 +11,12 @@ from ledger.services import LedgerError
 from providers.payouts import advance_transfer, create_payout_transfer
 from transfers.models import Transfer
 from transfers.services import create_transfer
+from webhooks.models import WebhookEndpoint
 
 from .errors import error_body, ledger_error_body
 from .idempotency import KeyReusedForDifferentRequest, Outcome, fingerprint, run_once
-from .serializers import TransferRequestSerializer
+from .representations import transfer_body
+from .serializers import TransferRequestSerializer, WebhookEndpointRequestSerializer
 
 IDEMPOTENCY_HEADER = "Idempotency-Key"
 MAX_KEY_LENGTH = 255
@@ -94,34 +96,6 @@ def _create(data: dict, client) -> Outcome:
     return Outcome(code, transfer_body(transfer), transfer_id=transfer.id)
 
 
-def transfer_body(transfer: Transfer) -> dict:
-    return {
-        "id": str(transfer.id),
-        "status": transfer.state,
-        "failure_reason": transfer.failure_reason or None,
-        "source": transfer.source.code,
-        "destination": transfer.destination.code,
-        "amount": transfer.amount,
-        "currency": transfer.currency,
-        "description": transfer.description,
-        "created_at": transfer.created_at.isoformat(),
-        "updated_at": transfer.updated_at.isoformat(),
-        "payout": _payout_body(transfer),
-    }
-
-
-def _payout_body(transfer: Transfer) -> dict | None:
-    payout = getattr(transfer, "payout", None)  # None for internal transfers
-    if payout is None:
-        return None
-    return {
-        "provider": payout.provider,
-        "account_number": payout.account_number,
-        "status": payout.status,
-        "provider_reference": payout.provider_reference or None,
-    }
-
-
 class TransferDetailView(APIView):
     def get(self, request, transfer_id):
         # A client can see only the transfers it created. Someone else's
@@ -146,3 +120,43 @@ class AccountDetailView(APIView):
                 "balance": account.balance,
             }
         )
+
+
+# --- Webhook endpoints (Bit 11) ------------------------------------------------------
+
+
+def _endpoint_body(endpoint, *, include_secret=False) -> dict:
+    body = {
+        "id": endpoint.pk,
+        "url": endpoint.url,
+        "is_active": endpoint.is_active,
+        "created_at": endpoint.created_at.isoformat(),
+    }
+    if include_secret:
+        body["secret"] = endpoint.secret  # shown once, at creation; store it safely
+    return body
+
+
+class WebhookEndpointListView(APIView):
+    def get(self, request):
+        endpoints = WebhookEndpoint.objects.filter(client=request.user).order_by("id")
+        return Response({"data": [_endpoint_body(e) for e in endpoints]})
+
+    def post(self, request):
+        serializer = WebhookEndpointRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        endpoint = WebhookEndpoint.objects.create(
+            client=request.user,
+            url=serializer.validated_data["url"],
+            secret=WebhookEndpoint.new_secret(),
+        )
+        return Response(_endpoint_body(endpoint, include_secret=True), status=201)
+
+
+class WebhookEndpointDetailView(APIView):
+    def delete(self, request, endpoint_id):
+        # Deactivated, not deleted: its delivery history stays.
+        endpoint = get_object_or_404(WebhookEndpoint, pk=endpoint_id, client=request.user)
+        endpoint.is_active = False
+        endpoint.save(update_fields=["is_active"])
+        return Response(status=204)

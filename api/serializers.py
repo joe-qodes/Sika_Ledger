@@ -50,3 +50,16 @@ class TransferRequestSerializer(serializers.Serializer):
         if attrs["source"] == attrs.get("destination"):
             raise serializers.ValidationError({"destination": "Must be different from source."})
         return attrs
+
+
+class WebhookEndpointRequestSerializer(serializers.Serializer):
+    url = serializers.URLField(max_length=500)
+
+    def validate_url(self, value):
+        from webhooks.urls_guard import UnsafeWebhookUrl, check_webhook_url
+
+        try:
+            check_webhook_url(value)
+        except UnsafeWebhookUrl as error:
+            raise serializers.ValidationError(str(error)) from error
+        return value

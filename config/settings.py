@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "messaging",
     "notifications",
     "reconciliation",
+    "webhooks",
     "api",
 ]
 
@@ -148,3 +149,11 @@ PROVIDERS = {
     },
 }
 PAYOUT_CLIENT_OPTIONS = {"timeout": 2.0, "max_attempts": 3, "backoff_base": 0.2}
+
+# --- Webhooks (Bit 11) -------------------------------------------------------------
+# Clients choose the URLs we call, so by default we refuse plain http and any
+# private, loopback or link-local address (SSRF protection). Development
+# relaxes this so a receiver on localhost works.
+WEBHOOK_ALLOW_HTTP = env_bool("WEBHOOK_ALLOW_HTTP", DEBUG)
+WEBHOOK_ALLOW_PRIVATE_HOSTS = env_bool("WEBHOOK_ALLOW_PRIVATE_HOSTS", DEBUG)
+WEBHOOK_TIMEOUT = 5.0

@@ -477,3 +477,55 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 11: Signed webhooks (2026-12-09)
+
+**Built:**
+- **`webhooks` app:**
+  - `WebhookEndpoint` (client, URL, `whsec_` secret, active flag) and `WebhookDelivery` (unique per endpoint and event; status pending, delivered or failed; attempts; next attempt);
+  - `signing.py`: `sign`, `verify` (HMAC-SHA256 over `"<t>." + raw body`; 300 s tolerance; constant-time compare; several `v1` values for rotation);
+  - `urls_guard.py`: the SSRF guard (https only; all resolved addresses must be public; no credentials in URLs);
+  - `services.py`: `enqueue_for_event` and `deliver_due` (SKIP LOCKED, 5 s timeout, no redirects, 7-step backoff, failed after 8 attempts).
+- **API:**
+  - `POST/GET /v1/webhook-endpoints` (the secret is shown once) and `DELETE /v1/webhook-endpoints/<id>` (deactivates);
+  - `api/representations.py` now holds the transfer JSON shared by API responses and webhooks.
+- **Commands:** `consume_webhooks` (uses the inbox) and `send_webhooks`.
+- **Simulators:**
+  - `provider_sim/client_app.py`: a client that verifies signatures, deduplicates by event id, and can be told to misbehave;
+  - `BackgroundServer` is now a generic runner.
+- **Tests:** 35 in `test_webhooks.py`, plus 1 Redpanda end-to-end test. 226 in total, all passing; the webhook tests were stable over 3 runs.
+- **Decision:** ADR-0013.
+
+**Why:** payouts finish after the API has answered. Clients need to be told reliably, and must be able to tell our webhooks apart from forgeries. Our server must not be usable to reach internal addresses.
+
+**Evidence:**
+- **Forgery attempts:** a changed body, the wrong secret, an old or future timestamp, a malformed header, and an old webhook with an edited `t=` were all refused.
+- **SSRF:** 127.0.0.1, localhost, 169.254.169.254, 10.x, 192.168.x and `[::1]` were refused.
+- **Retries:** a client returning 500 got the webhook on attempt 2. A slow client received it twice and processed it once. A client down for good led to `failed` after 8 attempts.
+- **Re-checking at delivery:** a blocked address was never contacted.
+- **Two senders:** no duplicates.
+- **Experiment 1:** with the timestamp left out of the signature, the replay test failed.
+- **Experiment 2:** with redirects followed, our server tried to connect to **10.0.0.7**. Code restored after both.
+- **Live, separate processes:** API → relay → Redpanda → consume_webhooks → send_webhooks → the client verified it and printed the transfer. A forged webhook got HTTP 400.
+
+**Problems hit:**
+- One test used the `api_key` fixture, which only exists in `test_api.py`.
+- One line was too long for ruff.
+- In the live demo, my `tail` picked up the newest log file, which was the demo's own output. Read the client app's log directly.
+- The relay sent 16 messages, including undelivered events left over from earlier demos.
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-11-signed-webhooks.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-

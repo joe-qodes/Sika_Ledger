@@ -5,7 +5,8 @@ import pytest
 
 from ledger.models import Account, AccountKind
 from ledger.services import Line, post_entry
-from provider_sim.server import BackgroundProvider
+from provider_sim.client_app import create_client_app
+from provider_sim.server import BackgroundProvider, BackgroundServer
 from transfers.services import ensure_suspense_account
 
 
@@ -58,3 +59,33 @@ def volta(provider, settings):
     settings.PROVIDERS = {"volta-wallet": {"base_url": provider.base_url, "currency": "GHS"}}
     settings.PAYOUT_CLIENT_OPTIONS = {"timeout": 0.3, "max_attempts": 2, "backoff_base": 0}
     return provider
+
+
+@pytest.fixture
+def receiver(settings):
+    settings.WEBHOOK_ALLOW_HTTP = True  # the receiver is plain http on 127.0.0.1
+    settings.WEBHOOK_ALLOW_PRIVATE_HOSTS = True
+    settings.WEBHOOK_TIMEOUT = 0.5
+    server = BackgroundServer(create_client_app()).start()
+    yield server
+    server.stop()
+
+
+def configure(receiver, **config):
+    httpx.put(f"{receiver.base_url}/_config", json=config).raise_for_status()
+
+
+@pytest.fixture
+def merchant(receiver, ama_has_100):
+    """An API client with a registered webhook endpoint; the receiver knows the secret."""
+    from api.models import ApiClient
+    from tests.test_api import make_http_client
+
+    _, raw_key = ApiClient.create_with_key("merchant")
+    http = make_http_client(raw_key)
+    response = http.post(
+        "/v1/webhook-endpoints", {"url": f"{receiver.base_url}/webhooks"}, format="json"
+    )
+    assert response.status_code == 201
+    configure(receiver, secret=response.json()["secret"])
+    return http

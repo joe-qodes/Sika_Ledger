@@ -25,6 +25,8 @@ from tests.conftest import KOFI
 from tests.helpers import new_transfer
 from transfers.models import TransferState
 from transfers.services import process_internal_transfer, reserve
+from webhooks.models import DeliveryStatus, WebhookDelivery
+from webhooks.services import deliver_due, enqueue_for_event
 
 pytestmark = pytest.mark.kafka
 
@@ -146,3 +148,35 @@ def test_payout_worker_sends_reserved_payouts_from_redpanda(broker, topic, volta
     assert transfer.state == TransferState.COMPLETED
     assert Payout.objects.get(pk=transfer.pk).status == PayoutStatus.ACCEPTED
     assert volta.state.accounts[KOFI]["balance"] == 3_000
+
+
+@pytest.mark.django_db
+def test_a_transfer_webhook_travels_through_redpanda_to_the_client(
+    broker, topic, merchant, receiver
+):
+    merchant.post(
+        "/v1/transfers",
+        {"source": "wallet:ama", "destination": "wallet:kofi", "amount": 3_000, "currency": "GHS"},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="webhook-e2e",
+    )
+    publisher = KafkaPublisher(broker)
+    try:
+        assert relay_batch(publisher) == 3
+    finally:
+        publisher.close()
+
+    stats = consume(
+        consumer_name=f"test-webhooks-{uuid.uuid4().hex[:8]}",
+        topics=[topic],
+        handle=enqueue_for_event,
+        bootstrap_servers=broker,
+        max_messages=3,
+        idle_timeout=15,
+    )
+    assert stats["handled"] == 3
+    assert deliver_due() == 1
+
+    assert WebhookDelivery.objects.get().status == DeliveryStatus.DELIVERED
+    [request] = receiver.app.state.received
+    assert request["verified"] is True
