@@ -264,3 +264,48 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 7: Simulated providers and failure injection (2026-12-09)
+
+**Built:**
+- **`provider_sim/`:** a simulated wallet operator, written as a separate FastAPI service.
+  - Its own customer accounts; `POST /credits`, idempotent by reference; and `GET /credits/{ref}` for status checks.
+  - Seeded failure injection: `fail_before`, `fail_after` and `slow`.
+  - Runs as its own process (`python -m provider_sim.server`) or in a background thread on a real localhost port for tests.
+- **`providers/client.py`:**
+  - classifies every result as ACCEPTED, REJECTED or UNKNOWN (strict: REJECTED only on a clear "no");
+  - retries UNKNOWN with the same reference, using exponential backoff with full jitter;
+  - offers `check_credit()` for status checks;
+  - records transport failures as `not_connected`, `timeout` or `network_error`.
+- **`manage.py chaos_credits`:** compares our outcomes with the provider's truth.
+- **Dependencies:** httpx, fastapi and uvicorn, all pinned.
+- **Tests:** 17 new tests in `tests/test_providers.py`, against a real HTTP simulator. 134 in total, all passing; the provider tests were stable over 3 repeated runs.
+- **Decision:** ADR-0009.
+
+**Why:** external transfers (Bit 9) need a client that never mistakes "don't know" for "no", and a provider that can fail on demand.
+
+**Evidence:**
+- **Ambiguity, shown directly:** `fail_before` and `fail_after` both give UNKNOWN (5xx). The truth differs: 0 vs 3,000 pesewas credited.
+- **Chaos run** (300 credits; 10% fail_before, 10% fail_after, 5% slow; seed 1):
+  - No retries: 229 accepted, **71 unknown (37 credited, 34 not)**.
+  - 3 attempts: 298 accepted, **2 unknown (both credited)**, attempts per credit {1: 231, 2: 51, 3: 18}.
+  - Zero double credits in both.
+- **Experiment:** with the simulator's deduplication removed, a `fail_after` credit was paid **3 times** (9,000 vs 3,000). Retries are only safe against an idempotent provider. Code restored afterwards.
+
+**Problems hit:** `test_provider_down_is_unknown` expected a network error but got `timeout`. On Windows, connecting to a closed localhost port is retried by the OS, so the 1 s limit expires during *connecting*. That means the request never left, which is different from a timeout after sending. The client now reports `not_connected` for connect failures and connect timeouts.
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-07-simulated-providers.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-

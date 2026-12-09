@@ -3,3 +3,7 @@ Django==6.1.4
 djangorestframework==3.18.3
 psycopg[binary]==3.3.10
 python-dotenv==1.2.4
+# Provider integration (Bit 7): httpx is our HTTP client; FastAPI + uvicorn run the simulator.
+httpx==0.29.0
+fastapi==0.166.0
+uvicorn==0.56.0

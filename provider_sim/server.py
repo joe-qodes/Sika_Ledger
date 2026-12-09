@@ -1,0 +1,61 @@
+"""Run a simulated provider: as its own process, or in a background thread for tests.
+
+As a process (its own terminal):
+    .venv\\Scripts\\python -m provider_sim.server --name volta-wallet --port 9001
+"""
+
+import argparse
+import threading
+import time
+
+import uvicorn
+
+from .app import create_app
+
+
+class BackgroundProvider:
+    """A provider on a real localhost port, running in a daemon thread.
+
+    Tests talk to it over real HTTP, so real timeouts and real connection
+    errors happen, exactly as with a separate process.
+    """
+
+    def __init__(self, name: str = "volta-wallet"):
+        self.app = create_app(name)
+        config = uvicorn.Config(self.app, host="127.0.0.1", port=0, log_level="warning")
+        self.server = uvicorn.Server(config)
+        self.thread = threading.Thread(target=self.server.run, daemon=True)
+
+    @property
+    def state(self):
+        return self.app.state.provider
+
+    @property
+    def base_url(self) -> str:
+        port = self.server.servers[0].sockets[0].getsockname()[1]  # port=0: the OS picked one
+        return f"http://127.0.0.1:{port}"
+
+    def start(self) -> "BackgroundProvider":
+        self.thread.start()
+        deadline = time.monotonic() + 10
+        while not self.server.started:
+            if time.monotonic() > deadline:
+                raise RuntimeError("simulated provider did not start")
+            time.sleep(0.01)
+        return self
+
+    def stop(self) -> None:
+        self.server.should_exit = True
+        self.thread.join(timeout=10)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run a simulated payment provider.")
+    parser.add_argument("--name", default="volta-wallet")
+    parser.add_argument("--port", type=int, default=9001)
+    args = parser.parse_args()
+    uvicorn.run(create_app(args.name), host="127.0.0.1", port=args.port)
+
+
+if __name__ == "__main__":
+    main()

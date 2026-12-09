@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 6 of 14 (transfer state machine). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 7 of 14 (simulated providers). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -43,6 +43,15 @@ initiated ──► reserved ──► completed
 ```
 
 `GET /v1/transfers/<id>` returns a transfer you created; `GET /v1/accounts/<code>` returns an account's balance. Details: [Bit 5 notes](docs/notes/bit-05-transfer-api.md), [Bit 6 notes](docs/notes/bit-06-transfer-state-machine.md).
+
+## Simulated providers
+
+External wallet operators and banks are simulated by a separate FastAPI service with failure injection:
+
+```powershell
+.venv\Scripts\python -m provider_sim.server --port 9001     # API docs at http://127.0.0.1:9001/docs
+.venv\Scripts\python manage.py chaos_credits --count 300     # our outcomes vs. the provider's truth
+```
 
 ## How this project is built
 
