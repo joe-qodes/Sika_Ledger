@@ -7,7 +7,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ledger.models import Account
-from ledger.services import CurrencyMismatch, LedgerError, Line, record_entry
+from ledger.services import LedgerError
+from transfers.models import Transfer
+from transfers.services import create_transfer, process_internal_transfer
 
 from .errors import error_body, ledger_error_body
 from .idempotency import KeyReusedForDifferentRequest, Outcome, fingerprint, run_once
@@ -34,14 +36,15 @@ class TransferListView(APIView):
         # the request and resending it with the same key works.
         serializer = TransferRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        transfer = serializer.validated_data
+        data = serializer.validated_data
 
+        # Step 1: create the transfer and store it with the key, in one commit.
         try:
             outcome = run_once(
                 client=request.user,
                 key=key,
                 request_fingerprint=fingerprint(request.path, request.data),
-                operation=lambda: _execute_transfer(transfer),
+                operation=lambda: _create(data, request.user),
             )
         except KeyReusedForDifferentRequest:
             return Response(
@@ -52,51 +55,63 @@ class TransferListView(APIView):
                 status=status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
 
-        response = Response(outcome.body, status=outcome.status)
+        if outcome.transfer_id is None:
+            body = outcome.body  # the request was refused; the refusal is the answer
+        else:
+            # Step 2: move the transfer forward. Each step commits on its own;
+            # on a retry this RESUMES a transfer an earlier attempt left unfinished.
+            transfer = process_internal_transfer(outcome.transfer_id)
+            # Step 3: answer with the transfer as it is now.
+            body = transfer_body(transfer)
+
+        response = Response(body, status=outcome.status)
         if outcome.replayed:
             response["Idempotent-Replayed"] = "true"
         return response
 
 
-def _execute_transfer(transfer: dict) -> Outcome:
-    """Move the money; called by run_once inside its transaction."""
-    lines = [
-        Line(transfer["source"], -transfer["amount"]),
-        Line(transfer["destination"], transfer["amount"]),
-    ]
-    description = (
-        transfer["description"] or f"Transfer {transfer['source']} -> {transfer['destination']}"
-    )
+def _create(data: dict, client) -> Outcome:
+    """Called by run_once inside its transaction."""
     try:
-        # A savepoint: if the ledger refuses, only this inner block is undone,
-        # and the refusal itself is still stored for the idempotency key.
-        with transaction.atomic():
-            # The client states the currency it means; a mismatch is refused,
-            # never silently converted.
-            currency = _currency_of(transfer["source"])
-            if currency is not None and currency != transfer["currency"]:
-                raise CurrencyMismatch(
-                    f"request is in {transfer['currency']}, but the accounts use {currency}"
-                )
-            entry = record_entry(description, lines)
+        with transaction.atomic():  # savepoint: a refusal undoes only this block
+            transfer = create_transfer(
+                source=data["source"],
+                destination=data["destination"],
+                amount=data["amount"],
+                currency=data["currency"],
+                description=data["description"],
+                created_by=client,
+            )
     except LedgerError as error:
         return Outcome(status.HTTP_422_UNPROCESSABLE_ENTITY, ledger_error_body(error))
+    return Outcome(status.HTTP_201_CREATED, transfer_body(transfer), transfer_id=transfer.id)
 
-    body = {
-        "id": entry.pk,
-        "status": "completed",
-        "source": transfer["source"],
-        "destination": transfer["destination"],
-        "amount": transfer["amount"],
-        "currency": transfer["currency"],
-        "description": description,
-        "created_at": entry.created_at.isoformat(),
+
+def transfer_body(transfer: Transfer) -> dict:
+    return {
+        "id": str(transfer.id),
+        "status": transfer.state,
+        "failure_reason": transfer.failure_reason or None,
+        "source": transfer.source.code,
+        "destination": transfer.destination.code,
+        "amount": transfer.amount,
+        "currency": transfer.currency,
+        "description": transfer.description,
+        "created_at": transfer.created_at.isoformat(),
+        "updated_at": transfer.updated_at.isoformat(),
     }
-    return Outcome(status.HTTP_201_CREATED, body, entry_id=entry.pk)
 
 
-def _currency_of(account_code: str) -> str | None:
-    return Account.objects.filter(code=account_code).values_list("currency", flat=True).first()
+class TransferDetailView(APIView):
+    def get(self, request, transfer_id):
+        # A client can see only the transfers it created. Someone else's
+        # transfer gives 404, not 403, so its existence isn't revealed.
+        transfer = get_object_or_404(
+            Transfer.objects.select_related("source", "destination"),
+            pk=transfer_id,
+            created_by=request.user,
+        )
+        return Response(transfer_body(transfer))
 
 
 class AccountDetailView(APIView):

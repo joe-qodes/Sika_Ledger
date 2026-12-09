@@ -23,6 +23,9 @@ class AccountKind(models.TextChoices):
     SETTLEMENT = "settlement", "Settlement"
     # The operator's income from fees.
     FEE_REVENUE = "fee_revenue", "Fee revenue"
+    # Money in flight: taken from the sender, not yet delivered (Bit 6).
+    # Its balance must always equal the total of all reserved transfers.
+    SUSPENSE = "suspense", "Suspense"
 
 
 class Account(models.Model):

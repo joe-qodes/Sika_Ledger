@@ -10,6 +10,8 @@ from api.models import ApiClient, IdempotencyRecord
 from ledger.models import Account, AccountKind, JournalEntry
 from ledger.services import Line, get_balance, post_entry
 from tests.helpers import run_concurrently
+from transfers import services as transfer_services
+from transfers.models import Transfer, TransferState
 
 TRANSFERS_URL = "/v1/transfers"
 
@@ -165,13 +167,15 @@ def test_fixing_an_invalid_request_and_resending_with_the_same_key_works(http, a
 
 
 @pytest.mark.django_db
-def test_insufficient_funds_returns_422_with_details(http, ama_has_100):
+def test_insufficient_funds_creates_a_failed_transfer(http, ama_has_100):
+    # Since Bit 6 a transfer record exists even when it can't be paid, so the
+    # answer is 201 with status "failed" (as payment APIs such as Paystack do).
     response = send(http, "k1", transfer_body(amount=10_001))
 
-    assert response.status_code == 422
-    error = response.json()["error"]
-    assert error["code"] == "insufficient_funds"
-    assert error["details"] == {"account": "wallet:ama", "balance": 10_000}
+    assert response.status_code == 201
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["failure_reason"] == "insufficient_funds"
     assert get_balance(ama_has_100["ama"]) == 10_000
 
 
@@ -227,13 +231,13 @@ def test_same_key_with_a_different_request_is_refused(http, ama_has_100):
 def test_a_refusal_is_also_replayed_even_after_the_wallet_is_topped_up(http, ama_has_100):
     # Same key, same answer: the outcome of a key never changes. To try again
     # after topping up, the client sends a NEW key.
-    assert send(http, "k1", transfer_body(amount=15_000)).status_code == 422
+    assert send(http, "k1", transfer_body(amount=15_000)).json()["status"] == "failed"
     post_entry("top up", [Line("settlement:agent-network", -10_000), Line("wallet:ama", 10_000)])
 
     replay = send(http, "k1", transfer_body(amount=15_000))
-    assert replay.status_code == 422
+    assert replay.json()["status"] == "failed"  # a final state never changes
     assert replay["Idempotent-Replayed"] == "true"
-    assert send(http, "k2", transfer_body(amount=15_000)).status_code == 201
+    assert send(http, "k2", transfer_body(amount=15_000)).json()["status"] == "completed"
 
 
 @pytest.mark.django_db
@@ -264,7 +268,8 @@ def test_concurrent_retries_with_the_same_key_move_money_exactly_once(accounts, 
     assert len({r.json()["id"] for r in responses}) == 1  # all describe the same transfer
     assert Counter(r.get("Idempotent-Replayed") for r in responses) == {None: 1, "true": 9}
     assert get_balance(accounts["ama"]) == 7_000
-    assert JournalEntry.objects.count() == 2  # cash-in + exactly one transfer
+    assert Transfer.objects.count() == 1
+    assert JournalEntry.objects.count() == 3  # cash-in, then the transfer's reserve + settle
 
 
 @pytest.mark.django_db(transaction=True)
@@ -295,3 +300,62 @@ def test_customer_wallet_kind_is_used_for_destination_too(http, ama_has_100):
     response = send(http, "k1", transfer_body(destination="settlement:agent-network"))
     assert response.status_code == 201
     assert Account.objects.get(code="settlement:agent-network").kind == AccountKind.SETTLEMENT
+
+
+# --- Transfers as resources (Bit 6) -------------------------------------------
+
+
+@pytest.mark.django_db
+def test_completed_transfer_response_describes_the_transfer(http, ama_has_100):
+    body = send(http, "k1", transfer_body()).json()
+
+    assert body["status"] == "completed"
+    assert body["failure_reason"] is None
+    assert len(body["id"]) == 36  # a UUID, not a guessable 1, 2, 3...
+    assert Transfer.objects.get(pk=body["id"]).state == TransferState.COMPLETED
+
+
+@pytest.mark.django_db
+def test_client_can_fetch_its_own_transfer(http, ama_has_100):
+    created = send(http, "k1", transfer_body()).json()
+
+    fetched = http.get(f"{TRANSFERS_URL}/{created['id']}")
+    assert fetched.status_code == 200
+    assert fetched.json()["status"] == "completed"
+
+
+@pytest.mark.django_db
+def test_client_cannot_see_another_clients_transfer(http, ama_has_100):
+    created = send(http, "k1", transfer_body()).json()
+    _, other_key = ApiClient.create_with_key("someone else")
+
+    response = make_http_client(other_key).get(f"{TRANSFERS_URL}/{created['id']}")
+    assert response.status_code == 404  # 404, not 403: don't reveal that it exists
+
+
+@pytest.mark.django_db(transaction=True)
+def test_retry_resumes_a_transfer_the_crashed_attempt_left_unfinished(accounts, api_key):
+    post_entry("cash in", [Line("settlement:agent-network", -10_000), Line("wallet:ama", 10_000)])
+    http = make_http_client(api_key)
+
+    # First attempt: the transfer is created and reserved, then the server
+    # crashes before completing it. The money waits in suspense.
+    with (
+        mock.patch.object(transfer_services, "complete", side_effect=RuntimeError("crash")),
+        pytest.raises(RuntimeError),
+    ):
+        send(http, "order-1001", transfer_body())
+
+    transfer = Transfer.objects.get()
+    assert transfer.state == TransferState.RESERVED
+    assert get_balance(accounts["ama"]) == 7_000
+
+    # The phone retries with the same key: the transfer is finished, not duplicated.
+    retry = send(http, "order-1001", transfer_body())
+    assert retry.status_code == 201
+    assert retry["Idempotent-Replayed"] == "true"
+    assert retry.json()["id"] == str(transfer.id)
+    assert retry.json()["status"] == "completed"
+    assert Transfer.objects.count() == 1
+    assert get_balance(accounts["ama"]) == 7_000
+    assert get_balance(accounts["kofi"]) == 3_000

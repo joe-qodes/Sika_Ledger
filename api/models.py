@@ -8,8 +8,6 @@ import secrets
 
 from django.db import models
 
-from ledger.models import JournalEntry
-
 KEY_PREFIX = "sk_"
 
 
@@ -43,8 +41,8 @@ class ApiClient(models.Model):
 class IdempotencyRecord(models.Model):
     """The stored outcome of one request, so a retry gets the same answer (ADR-0007).
 
-    Created and completed inside the same transaction as the ledger entry, so a
-    committed record always has its response; an interrupted request leaves no record.
+    Created and completed inside the same transaction as the transfer it creates,
+    so a committed record always has its response; an interrupted request leaves no record.
     """
 
     client = models.ForeignKey(ApiClient, on_delete=models.PROTECT)
@@ -54,7 +52,7 @@ class IdempotencyRecord(models.Model):
     # Null only while the request is in progress, inside its own uncommitted transaction.
     response_status = models.PositiveSmallIntegerField(null=True)
     response_body = models.JSONField(null=True)
-    entry = models.ForeignKey(JournalEntry, null=True, on_delete=models.PROTECT)
+    transfer = models.ForeignKey("transfers.Transfer", null=True, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

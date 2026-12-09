@@ -34,7 +34,9 @@ from .models import ApiClient, IdempotencyRecord
 class Outcome:
     status: int
     body: dict
-    entry_id: int | None = None
+    # The transfer this key created, if any. On a retry the caller looks at the
+    # transfer's CURRENT state (and may resume it), rather than only replaying text.
+    transfer_id: object | None = None
     replayed: bool = False
 
 
@@ -61,7 +63,7 @@ def run_once(
         IdempotencyRecord.objects.filter(pk=record_id).update(
             response_status=outcome.status,
             response_body=outcome.body,
-            entry_id=outcome.entry_id,
+            transfer_id=outcome.transfer_id,
         )
         return outcome
 
@@ -90,4 +92,4 @@ def _replay(client: ApiClient, key: str, request_fingerprint: str) -> Outcome:
     record = IdempotencyRecord.objects.get(client=client, key=key)
     if record.request_fingerprint != request_fingerprint:
         raise KeyReusedForDifferentRequest(key)
-    return Outcome(record.response_status, record.response_body, record.entry_id, replayed=True)
+    return Outcome(record.response_status, record.response_body, record.transfer_id, replayed=True)

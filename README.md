@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 5 of 14 (transfer API with idempotency keys). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 6 of 14 (transfer state machine). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -34,7 +34,15 @@ Content-Type: application/json
 {"source": "wallet:ama", "destination": "wallet:kofi", "amount": 3000, "currency": "GHS"}
 ```
 
-Amounts are integers in pesewas (3000 = GHS 30.00). Retrying with the same key never moves money twice; the stored response is returned with `Idempotent-Replayed: true`. `GET /v1/accounts/<code>` returns an account's balance. Details: [docs/notes/bit-05-transfer-api.md](docs/notes/bit-05-transfer-api.md).
+Amounts are integers in pesewas (3000 = GHS 30.00). The response is the transfer, with a `status` of `completed` or `failed` (e.g. `failure_reason: insufficient_funds`). Retrying with the same key never moves money twice: it returns the same transfer (resuming it if an earlier attempt was interrupted), with `Idempotent-Replayed: true`.
+
+```
+initiated ──► reserved ──► completed
+    │             └──────► reversed
+    └──► failed
+```
+
+`GET /v1/transfers/<id>` returns a transfer you created; `GET /v1/accounts/<code>` returns an account's balance. Details: [Bit 5 notes](docs/notes/bit-05-transfer-api.md), [Bit 6 notes](docs/notes/bit-06-transfer-state-machine.md).
 
 ## How this project is built
 

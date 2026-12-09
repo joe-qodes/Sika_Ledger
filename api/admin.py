@@ -15,7 +15,7 @@ class ApiClientAdmin(admin.ModelAdmin):
 
 @admin.register(IdempotencyRecord)
 class IdempotencyRecordAdmin(admin.ModelAdmin):
-    list_display = ("client", "key", "response_status", "entry", "created_at")
+    list_display = ("client", "key", "response_status", "transfer", "created_at")
     list_filter = ("response_status",)
     search_fields = ("key",)
 

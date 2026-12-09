@@ -214,3 +214,53 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 6: Transfer state machine (2026-12-09)
+
+**Built:**
+- **`transfers` app:**
+  - A `Transfer` model (UUID ids) with states `initiated → reserved → completed | reversed`, plus `initiated → failed`.
+  - A `TransferEvent` audit trail.
+  - Services `create_transfer`, `reserve`, `complete`, `reverse` and `process_internal_transfer`. Each step is its own durable transaction (a recovery point) and is idempotent.
+- **Suspense account:** a new account kind, `suspense`, and the account `suspense:transfers` for money in flight. New invariant INV-7: suspense balance = total of reserved transfers (`find_suspense_mismatch()`).
+- **Database rules:**
+  - a CHECK constraint ties each state to its ledger entries;
+  - a `BEFORE UPDATE` trigger allows only valid transitions and freezes the amount, accounts, currency and linked entries;
+  - transfers are never deleted, and events are append-only.
+- **API:**
+  - `POST /v1/transfers` creates a transfer with the idempotency record, then drives it forward. A retry **resumes** an unfinished transfer.
+  - Insufficient funds is now `201` with `status: failed`.
+  - New `GET /v1/transfers/<uuid>`, visible only to the creating client (404 otherwise).
+- **Tests:** 117 in total, all passing.
+- **Decision:** ADR-0008.
+
+**Why:** external providers (Bits 7–9) are slow and unreliable. A transfer must survive crashes between steps, and must never hold locks during a network call.
+
+**Evidence:**
+- **Crash after reserve:** the transfer is left `reserved` with the money in suspense, and resuming completes it. Through the API, the client's retry with the same key finishes the same transfer.
+- **Concurrency:** 10 concurrent transfers of GHS 30 from GHS 100 gave 3 completed, 7 failed, and suspense back to 0. Five workers advancing one transfer moved the money once.
+- **Experiment:** without the transfer row lock, a stale worker tried `completed -> reserved`. The **database trigger refused it**; money stayed safe, but the worker crashed. Code restored afterwards.
+- **Live server:** a completed transfer with a UUID; fetching it back works; a too-large transfer gives `failed`/`insufficient_funds`; suspense balance 0.
+
+**Problems hit:**
+- **API contract change:** 3 existing API tests failed because insufficient funds is now `201 failed` (not 422), and a transfer now writes 2 ledger entries. Both are deliberate changes, recorded in ADR-0008, and the tests were updated.
+- **Testing two layers:** testing "transfers can't be deleted" with the ORM only hit Django's `PROTECT` rule, never the database trigger. Split it into two checks: ORM delete (Django refuses) and raw SQL `DELETE` (PostgreSQL refuses).
+- **A useless assertion:** while reviewing my own test, I found one that compared a value with itself, so it could never fail. Removed it.
+
+**Known gap:** a transfer abandoned mid-way, with no client retry, stays non-final until the Bit 9 recovery job exists.
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-06-transfer-state-machine.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-
