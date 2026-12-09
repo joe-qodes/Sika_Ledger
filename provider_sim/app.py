@@ -30,13 +30,16 @@ exactly the problem Bit 9 has to solve.
 Randomness comes from a seeded generator, so a chaos run can be repeated exactly.
 """
 
+import csv
+import io
 import random
 import threading
 import time
 import uuid
+from datetime import UTC, date, datetime
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 
@@ -54,6 +57,12 @@ class ChaosConfig(BaseModel):
     slow_ms: int = Field(3_000, ge=0)
     latency_ms: int = Field(0, ge=0)  # added to every request, to look like a real network
     seed: int | None = None
+
+
+class CreditChange(BaseModel):
+    amount: int | None = None
+    processed_on: date | None = None
+    forget: bool = False
 
 
 class AccountSetup(BaseModel):
@@ -135,7 +144,83 @@ def create_app(name: str = "volta-wallet", currency: str = "GHS") -> FastAPI:
                 raise HTTPException(404)
             return state.accounts[number]
 
+    # --- The daily settlement report (Bit 10) ----------------------------------
+
+    @app.get("/reports/settlement")
+    def settlement_report(date: date):
+        """Every credit the provider made on `date` (UTC), as CSV, as real providers send."""
+        with state.lock:
+            rows = sorted(
+                (
+                    (ref, c)
+                    for ref, c in state.credits.items()
+                    if c["status_code"] == 201 and c["processed_at"].date() == date
+                ),
+                key=lambda item: item[1]["processed_at"],
+            )
+            out = io.StringIO()
+            writer = csv.writer(out, lineterminator="\n")
+            writer.writerow(REPORT_COLUMNS)
+            for ref, c in rows:
+                writer.writerow(
+                    [
+                        ref,
+                        c["body"]["provider_reference"],
+                        c["account_number"],
+                        c["amount"],
+                        c["currency"],
+                        "credited",
+                        c["processed_at"].isoformat(),
+                    ]
+                )
+        return Response(out.getvalue(), media_type="text/csv")
+
+    # --- Test-only: make the provider's records disagree with ours -----------
+    # Each matches something that really happens between companies.
+
+    @app.patch("/_credits/{reference}")
+    def tamper_with_credit(reference: str, change: CreditChange):
+        with state.lock:
+            credit = state.credits.get(reference)
+            if credit is None:
+                raise HTTPException(404)
+            if change.forget:  # the provider lost the record, or reversed it on its side
+                del state.credits[reference]
+                return {"forgotten": reference}
+            if change.amount is not None:  # e.g. the provider deducted a fee
+                credit["amount"] = change.amount
+            if change.processed_on is not None:  # processed on another business day
+                credit["processed_at"] = datetime.combine(
+                    change.processed_on, datetime.min.time(), tzinfo=UTC
+                )
+            return {"reference": reference}
+
+    @app.post("/_credits/phantom", status_code=201)
+    def phantom_credit(request: CreditRequest):
+        """A credit the provider made with our name on it that we never asked for."""
+        with state.lock:
+            state.credits[request.reference] = {
+                "status_code": 201,
+                "body": {"provider_reference": f"{state.name}-{uuid.uuid4().hex[:12]}"},
+                "account_number": request.account_number,
+                "amount": request.amount,
+                "currency": request.currency,
+                "processed_at": datetime.now(UTC),
+            }
+        return {"reference": request.reference}
+
     return app
+
+
+REPORT_COLUMNS = [
+    "reference",
+    "provider_reference",
+    "account_number",
+    "amount",
+    "currency",
+    "status",
+    "processed_at",
+]
 
 
 def _apply_credit(state: ProviderState, request: CreditRequest) -> tuple[int, dict]:
@@ -166,5 +251,13 @@ def _apply_credit(state: ProviderState, request: CreditRequest) -> tuple[int, di
 
         status_code, body = result
         body = {**body, "reference": request.reference}
-        state.credits[request.reference] = {"status_code": status_code, "body": body}
+        state.credits[request.reference] = {
+            "status_code": status_code,
+            "body": body,
+            # What the provider itself remembers; its settlement report is built from this.
+            "account_number": request.account_number,
+            "amount": request.amount,
+            "currency": request.currency,
+            "processed_at": datetime.now(UTC),
+        }
         return status_code, body

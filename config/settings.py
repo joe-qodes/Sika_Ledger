@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "providers",
     "messaging",
     "notifications",
+    "reconciliation",
     "api",
 ]
 

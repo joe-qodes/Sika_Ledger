@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 9 of 14 (payouts to other providers, with recovery). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 10 of 14 (reconciliation). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -60,6 +60,17 @@ The answer is `202 Accepted` with `"status": "reserved"`; follow it with `GET /v
 .venv\Scripts\python manage.py consume_payouts       # sends reserved payouts to providers
 .venv\Scripts\python manage.py recover_transfers     # finishes anything left unfinished
 ```
+
+## Reconciliation
+
+Each day, compare our payouts with the provider's settlement report ([Bit 10 notes](docs/notes/bit-10-reconciliation.md)):
+
+```powershell
+.venv\Scripts\python manage.py reconcile --provider volta-wallet               # today (UTC)
+.venv\Scripts\python manage.py reconcile --provider volta-wallet --date 2026-12-08
+```
+
+It lists every break (difference) and exits with status 1 if any is critical.
 
 ## Events
 

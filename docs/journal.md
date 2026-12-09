@@ -423,3 +423,57 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 10: Reconciliation (2026-12-09)
+
+**Built:**
+- **Simulator:**
+  - each credit records its details and processing time;
+  - `GET /reports/settlement?date=` returns a CSV settlement report;
+  - test-only `PATCH /_credits/{ref}` (fee, lost record, other business day) and `POST /_credits/phantom` (a payment we never sent).
+- **`reconciliation` app:**
+  - models `SettlementReport`, `ReportLine`, `ReconciliationRun` and `Break`, all append-only (trigger);
+  - `fetch_report`, `parse_report` (strict, whole-file) and `import_report` (SHA-256, versions);
+  - `reconcile`, which matches by reference across all dates and checks totals and our own settlement balance.
+- **Command:** `reconcile`, which exits 1 on critical breaks.
+- **Tests:** 20 new in `test_reconciliation.py`. 190 in total, all passing.
+- **Decision:** ADR-0012.
+
+**Why:** every earlier safeguard checks our records against our own rules. Only a comparison with the provider's records catches fees, lost or extra payments, and our own bugs.
+
+**Evidence:**
+- **Clean day:** matched 3, breaks 0, our total = their total = settlement balance.
+- **Each break kind reproduced:**
+  - fee → amount_mismatch;
+  - Bit 9's bug → paid_but_reversed (the money lost shows as the difference in totals);
+  - phantom → unknown_to_us;
+  - lost record → awaiting report, then missing_at_provider after 48 h;
+  - manual adjustment → ledger_inconsistent;
+  - duplicate lines → duplicate_in_report.
+- **Offsetting errors:** totals equal, 2 critical breaks found.
+- **Corrected report:** the break disappeared; both versions kept.
+- **Bad files:** rejected whole, with the line number; nothing stored.
+- **Experiment:** naive "in both lists = matched" made 6 tests fail. Code restored.
+- **Live:**
+  - a clean run, plus "awaiting report 2" for Bit 9 payouts the restarted simulator forgot;
+  - after a fee and a phantom payment: 2 CRITICAL breaks, exit code 1.
+
+**Problems hit:**
+- **A broken string literal:** a script I used to edit the simulator turned `"\n"` into a real line break inside a string. Fixed by hand; ruff reported it as a syntax error.
+- **A chain of commands stopped early** (on an unused import in the empty admin file), but a later line still printed "migrations round-trip ok". No migrations existed yet, so that "ok" proved nothing. Re-ran each step separately and checked with `showmigrations`. **Lesson: check the evidence, not the success message.**
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-10-reconciliation.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-
