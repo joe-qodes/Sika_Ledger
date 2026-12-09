@@ -78,6 +78,7 @@ def test_every_state_change_writes_an_outbox_message(ama_has_100):
         "destination": "wallet:kofi",
         "amount": 3_000,
         "currency": "GHS",
+        "payout": None,  # an internal transfer (Bit 9 adds payouts)
     }
 
 

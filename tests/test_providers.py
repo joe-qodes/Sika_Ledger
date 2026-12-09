@@ -15,22 +15,8 @@ from collections import Counter
 import httpx
 import pytest
 
-from provider_sim.server import BackgroundProvider
 from providers.client import Outcome, ProviderClient
-
-KOFI = "0241234567"
-
-
-@pytest.fixture
-def provider():
-    provider = BackgroundProvider().start()
-    httpx.post(f"{provider.base_url}/_accounts", json={"number": KOFI, "name": "Kofi"})
-    httpx.post(
-        f"{provider.base_url}/_accounts",
-        json={"number": "0200000000", "name": "Blocked", "blocked": True},
-    )
-    yield provider
-    provider.stop()
+from tests.conftest import KOFI
 
 
 def set_chaos(provider, **settings):

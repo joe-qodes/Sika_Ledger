@@ -19,11 +19,15 @@ def handle_transfer_event(event: dict) -> None:
     data = event["data"]
     amount = money(data["amount"], data["currency"])
     short_id = data["transfer_id"][:8]
+    payout = data.get("payout")
+    recipient = (
+        f"{payout['account_number']} ({payout['provider']})" if payout else data["destination"]
+    )
     texts = {}
 
     match event["type"]:
         case "transfer.completed":
-            texts[data["source"]] = f"You sent {amount} to {data['destination']}. Ref {short_id}."
+            texts[data["source"]] = f"You sent {amount} to {recipient}. Ref {short_id}."
             texts[data["destination"]] = (
                 f"You received {amount} from {data['source']}. Ref {short_id}."
             )
@@ -36,6 +40,9 @@ def handle_transfer_event(event: dict) -> None:
             )
         case _:
             return  # initiated, reserved: nothing to tell the customer
+
+    if payout:
+        texts.pop(data["destination"], None)  # our settlement account isn't a customer
 
     Notification.objects.bulk_create(
         Notification(account_code=code, transfer_id=data["transfer_id"], text=text)

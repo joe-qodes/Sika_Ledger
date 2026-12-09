@@ -368,3 +368,58 @@ One entry per bit, newest at the bottom. Each entry records what was built, why,
 
 **Open questions:**
 -
+
+---
+
+## Bit 9: Payouts, status checks and the recovery job (2026-12-09)
+
+**Built:**
+- **`Payout` model** (providers app): a one-to-one with `Transfer`, with statuses pending, unknown, accepted, rejected and needs_review. Database trigger: a decided payout never changes, its recipient never changes, and it is never deleted.
+- **`providers/payouts.py`:**
+  - `create_payout_transfer` (destination = `settlement:<provider>`);
+  - `advance_transfer` (payouts stop at reserved);
+  - `dispatch`, `record_result`, `finish` and `check`;
+  - `recover` (INV-6) and `find_unfinished`;
+  - `handle_payout_event`.
+- **API:**
+  - `POST /v1/transfers` accepts `payout: {provider, account_number}` instead of `destination`, and returns `202`;
+  - responses include a `payout` object;
+  - new error code `unknown_provider`.
+- **Events and notifications:** events now carry payout details, and the SMS names the real recipient ("0241234567 (volta-wallet)").
+- **`consume()`:** gained `use_inbox=False` for handlers that call providers.
+- **Commands:** `consume_payouts` (the payout worker) and `recover_transfers` (the recovery job).
+- **Tests:** 17 new in `test_payouts.py`, plus 1 Redpanda test. 170 in total, all passing; the payout tests were stable over 3 extra runs.
+- **Decision:** ADR-0011.
+
+**Why:** paying customers of other providers. The ledger must match what the provider really did, every time, including when we can't tell what it did.
+
+**Evidence:**
+- **`fail_after`:** UNKNOWN, then the status check found the credit and the transfer completed. 1 send, 1 check, paid once.
+- **Crash after the provider accepted:** recovery re-sent with the same reference, and it was paid once.
+- **Unresolved for 25 h:** needs_review, money still in suspense, not refunded.
+- **Four workers at once:** paid once, and only one answer recorded.
+- **Chaos run:** 30 payouts with 50% injected failures, then recovery. Every transfer final; for each one, completed ⇔ provider credited; settlement = provider total; suspense 0.
+- **Experiment: UNKNOWN treated as REJECTED.** 6 of 30 reversed although credited. Ama paid 2,400, Kofi received 3,000: 20% lost. 6 tests failed. Code restored.
+- **Live, separate processes:**
+  - payout → relay → Redpanda → `consume_payouts` → provider → completed;
+  - then a `fail_after` payout went `unknown (http_500)`, and `recover_transfers` → `checked: 1` → completed, provider balance unchanged.
+
+**Problems hit:**
+- **The measuring script printed nothing** the first time: it used the `volta` fixture without importing it. Fixed by moving the fixture to `conftest.py`.
+- **A blocked file write:** a safety check timed out on writing `providers/models.py`, and the retry worked.
+- **A "0" in recovery reports:** `needs_review: 0` showed up even when nothing changed. It now reports only non-zero counts.
+- **A consumer reading old events:** the payout worker received 7 events in the live demo, because a new consumer group reads the topic from the start. It ignored the 5 that weren't payouts, which shows why handlers must ignore events they don't care about.
+
+**My understanding:** *(answer the eight questions at the end of `notes/bit-09-payouts-and-recovery.md` here)*
+
+1.
+2.
+3.
+4.
+5.
+6.
+7.
+8.
+
+**Open questions:**
+-

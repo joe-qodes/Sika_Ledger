@@ -17,8 +17,10 @@ from ledger.services import (
     LedgerError,
     UnknownAccount,
 )
+from providers.payouts import UnknownProvider
 
 LEDGER_ERROR_CODES = {
+    UnknownProvider: "unknown_provider",
     InsufficientFunds: "insufficient_funds",
     UnknownAccount: "unknown_account",
     CurrencyMismatch: "currency_mismatch",

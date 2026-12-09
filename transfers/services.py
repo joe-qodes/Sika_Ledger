@@ -226,5 +226,12 @@ def _record_history(transfer: Transfer, from_state: str | None, reason: str = ""
             "destination": transfer.destination.code,
             "amount": transfer.amount,
             "currency": transfer.currency,
+            "payout": _payout_details(transfer),
         },
     )
+
+
+def _payout_details(transfer: Transfer) -> dict | None:
+    """Who is paid at another provider, if this is a payout (Bit 9)."""
+    payout = getattr(transfer, "payout", None)  # reverse one-to-one: None if absent
+    return payout and {"provider": payout.provider, "account_number": payout.account_number}

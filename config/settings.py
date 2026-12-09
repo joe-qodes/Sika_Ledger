@@ -136,3 +136,14 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Redpanda / Kafka. Port 19092 is the "external" listener in compose.yaml.
 KAFKA_BOOTSTRAP_SERVERS = env("KAFKA_BOOTSTRAP_SERVERS", "localhost:19092")
 TRANSFER_EVENTS_TOPIC = env("TRANSFER_EVENTS_TOPIC", "transfer-events")
+
+# --- Providers (Bit 9) -----------------------------------------------------------
+# Other wallet operators and banks we can pay out to. Locally these are the
+# simulators: python -m provider_sim.server --name volta-wallet --port 9001
+PROVIDERS = {
+    "volta-wallet": {
+        "base_url": env("PROVIDER_VOLTA_WALLET_URL", "http://127.0.0.1:9001"),
+        "currency": "GHS",
+    },
+}
+PAYOUT_CLIENT_OPTIONS = {"timeout": 2.0, "max_attempts": 3, "backoff_base": 0.2}

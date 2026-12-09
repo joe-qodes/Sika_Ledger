@@ -2,7 +2,7 @@
 
 A double-entry ledger and interoperable payment switch that moves money between simulated mobile-money wallets and banks, without ever losing or duplicating a pesewa, even when parts of the system fail mid-transfer.
 
-> **Status:** Bit 8 of 14 (transactional outbox and events). Learning and portfolio project; all providers are simulated.
+> **Status:** Bit 9 of 14 (payouts to other providers, with recovery). Learning and portfolio project; all providers are simulated.
 
 ## Quickstart (Windows, PowerShell)
 
@@ -43,6 +43,23 @@ initiated ──► reserved ──► completed
 ```
 
 `GET /v1/transfers/<id>` returns a transfer you created; `GET /v1/accounts/<code>` returns an account's balance. Details: [Bit 5 notes](docs/notes/bit-05-transfer-api.md), [Bit 6 notes](docs/notes/bit-06-transfer-state-machine.md).
+
+## Payouts to other providers
+
+Send money to a customer of another provider by giving `payout` instead of `destination`:
+
+```json
+{"source": "wallet:ama", "payout": {"provider": "volta-wallet", "account_number": "0241234567"},
+ "amount": 3000, "currency": "GHS"}
+```
+
+The answer is `202 Accepted` with `"status": "reserved"`; follow it with `GET /v1/transfers/<id>`. Besides the relay, run the provider simulator, the payout worker and the recovery job ([Bit 9 notes](docs/notes/bit-09-payouts-and-recovery.md)):
+
+```powershell
+.venv\Scripts\python -m provider_sim.server --port 9001
+.venv\Scripts\python manage.py consume_payouts       # sends reserved payouts to providers
+.venv\Scripts\python manage.py recover_transfers     # finishes anything left unfinished
+```
 
 ## Events
 

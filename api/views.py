@@ -8,8 +8,9 @@ from rest_framework.views import APIView
 
 from ledger.models import Account
 from ledger.services import LedgerError
+from providers.payouts import advance_transfer, create_payout_transfer
 from transfers.models import Transfer
-from transfers.services import create_transfer, process_internal_transfer
+from transfers.services import create_transfer
 
 from .errors import error_body, ledger_error_body
 from .idempotency import KeyReusedForDifferentRequest, Outcome, fingerprint, run_once
@@ -60,7 +61,8 @@ class TransferListView(APIView):
         else:
             # Step 2: move the transfer forward. Each step commits on its own;
             # on a retry this RESUMES a transfer an earlier attempt left unfinished.
-            transfer = process_internal_transfer(outcome.transfer_id)
+            # Payouts stop at RESERVED here; the payout worker calls the provider.
+            transfer = advance_transfer(outcome.transfer_id)
             # Step 3: answer with the transfer as it is now.
             body = transfer_body(transfer)
 
@@ -74,17 +76,22 @@ def _create(data: dict, client) -> Outcome:
     """Called by run_once inside its transaction."""
     try:
         with transaction.atomic():  # savepoint: a refusal undoes only this block
-            transfer = create_transfer(
-                source=data["source"],
-                destination=data["destination"],
-                amount=data["amount"],
-                currency=data["currency"],
-                description=data["description"],
-                created_by=client,
-            )
+            common = {
+                "source": data["source"],
+                "amount": data["amount"],
+                "currency": data["currency"],
+                "description": data["description"],
+                "created_by": client,
+            }
+            if "payout" in data:
+                transfer = create_payout_transfer(**common, **data["payout"])
+            else:
+                transfer = create_transfer(**common, destination=data["destination"])
     except LedgerError as error:
         return Outcome(status.HTTP_422_UNPROCESSABLE_ENTITY, ledger_error_body(error))
-    return Outcome(status.HTTP_201_CREATED, transfer_body(transfer), transfer_id=transfer.id)
+    # 202 Accepted for payouts: the outcome comes later; follow it with GET.
+    code = status.HTTP_202_ACCEPTED if "payout" in data else status.HTTP_201_CREATED
+    return Outcome(code, transfer_body(transfer), transfer_id=transfer.id)
 
 
 def transfer_body(transfer: Transfer) -> dict:
@@ -99,6 +106,19 @@ def transfer_body(transfer: Transfer) -> dict:
         "description": transfer.description,
         "created_at": transfer.created_at.isoformat(),
         "updated_at": transfer.updated_at.isoformat(),
+        "payout": _payout_body(transfer),
+    }
+
+
+def _payout_body(transfer: Transfer) -> dict | None:
+    payout = getattr(transfer, "payout", None)  # None for internal transfers
+    if payout is None:
+        return None
+    return {
+        "provider": payout.provider,
+        "account_number": payout.account_number,
+        "status": payout.status,
+        "provider_reference": payout.provider_reference or None,
     }
 
 

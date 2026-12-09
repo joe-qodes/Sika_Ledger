@@ -44,6 +44,7 @@ def consume(
     bootstrap_servers: str,
     max_messages: int | None = None,
     idle_timeout: float | None = None,
+    use_inbox: bool = True,
 ) -> dict:
     """Read events from the broker and handle each one once.
 
@@ -55,6 +56,9 @@ def consume(
 
     Stops after max_messages, or after idle_timeout seconds without messages
     (both None = run forever, as the management command does).
+
+    use_inbox=False: for handlers that are idempotent by themselves and must
+    run OUTSIDE a database transaction, e.g. because they call a provider.
     """
     from confluent_kafka import Consumer
 
@@ -82,7 +86,11 @@ def consume(
             last_message_at = time.monotonic()
             stats["received"] += 1
             event = json.loads(message.value())
-            ran = handle_once(consumer_name, event["event_id"], lambda e=event: handle(e))
+            if use_inbox:
+                ran = handle_once(consumer_name, event["event_id"], lambda e=event: handle(e))
+            else:
+                handle(event)
+                ran = True
             stats["handled" if ran else "duplicates"] += 1
             consumer.commit(message=message, asynchronous=False)
     finally:

@@ -27,14 +27,26 @@ class StrictPesewasField(serializers.Field):
         return value
 
 
+class PayoutDestinationSerializer(serializers.Serializer):
+    provider = serializers.CharField(max_length=50)
+    account_number = serializers.RegexField(r"^[0-9]{6,20}$", max_length=20)
+
+
 class TransferRequestSerializer(serializers.Serializer):
+    """Either `destination` (one of our accounts) or `payout` (a customer of another provider)."""
+
     source = serializers.CharField(max_length=64)
-    destination = serializers.CharField(max_length=64)
+    destination = serializers.CharField(max_length=64, required=False)
+    payout = PayoutDestinationSerializer(required=False)
     amount = StrictPesewasField()
     currency = serializers.RegexField(r"^[A-Z]{3}$", max_length=3)
     description = serializers.CharField(max_length=200, required=False, default="")
 
     def validate(self, attrs):
-        if attrs["source"] == attrs["destination"]:
+        if ("destination" in attrs) == ("payout" in attrs):
+            raise serializers.ValidationError(
+                {"destination": "Send exactly one of `destination` or `payout`."}
+            )
+        if attrs["source"] == attrs.get("destination"):
             raise serializers.ValidationError({"destination": "Must be different from source."})
         return attrs

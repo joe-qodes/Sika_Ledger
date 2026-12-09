@@ -12,14 +12,19 @@ import uuid
 
 import pytest
 from django.conf import settings
+from django.db import transaction
 
 from messaging.inbox import consume
 from messaging.models import InboxMessage
 from messaging.outbox import KafkaPublisher, ensure_topic, relay_batch
 from notifications.handlers import handle_transfer_event
 from notifications.models import Notification
+from providers.models import Payout, PayoutStatus
+from providers.payouts import create_payout_transfer, handle_payout_event
+from tests.conftest import KOFI
 from tests.helpers import new_transfer
-from transfers.services import process_internal_transfer
+from transfers.models import TransferState
+from transfers.services import process_internal_transfer, reserve
 
 pytestmark = pytest.mark.kafka
 
@@ -107,3 +112,37 @@ def test_duplicates_from_a_relay_crash_are_absorbed_by_the_inbox(broker, topic, 
     assert stats == {"received": 6, "handled": 3, "duplicates": 3}
     assert Notification.objects.count() == 2  # one "sent", one "received": not four
     assert InboxMessage.objects.count() == 3
+
+
+@pytest.mark.django_db
+def test_payout_worker_sends_reserved_payouts_from_redpanda(broker, topic, volta, ama_has_100):
+    with transaction.atomic():
+        transfer = create_payout_transfer(
+            source="wallet:ama",
+            provider="volta-wallet",
+            account_number=KOFI,
+            amount=3_000,
+            currency="GHS",
+        )
+    reserve(transfer.id)  # 2 events: initiated, reserved
+    publisher = KafkaPublisher(broker)
+    try:
+        relay_batch(publisher)
+    finally:
+        publisher.close()
+
+    stats = consume(
+        consumer_name=f"test-payouts-{uuid.uuid4().hex[:8]}",
+        topics=[topic],
+        handle=handle_payout_event,
+        bootstrap_servers=broker,
+        max_messages=2,
+        idle_timeout=15,
+        use_inbox=False,
+    )
+
+    assert stats["received"] == 2
+    transfer.refresh_from_db()
+    assert transfer.state == TransferState.COMPLETED
+    assert Payout.objects.get(pk=transfer.pk).status == PayoutStatus.ACCEPTED
+    assert volta.state.accounts[KOFI]["balance"] == 3_000
